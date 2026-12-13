@@ -1,0 +1,39 @@
+{
+  "name": "lrcruby",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "注律 LrcRuby — 离线的粤拼 / 拼音歌词注音与 AI 双语 LRC 工作台",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "lucide-vue-next": "^1.0.0",
+    "pinyin-pro": "^3.29.5",
+    "to-jyutping": "^3.1.1",
+    "vue": "^3.5.24"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/node": "^24.19.5",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^4.0.18",
+    "vue-tsc": "^3.1.8"
+  }
+}

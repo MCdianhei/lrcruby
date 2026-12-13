@@ -1,0 +1,29 @@
+[package]
+name = "lrcruby"
+version = "0.1.0"
+description = "注律 LrcRuby — 离线粤拼 / 拼音注音与 AI 双语 LRC 工作台"
+authors = ["LrcRuby"]
+edition = "2021"
+
+[lib]
+name = "lrcruby_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

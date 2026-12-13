@@ -199,9 +199,20 @@ jobs:
           SUFFIX=$([ "$ANDROID_SIGNED" = "true" ] && echo release || echo debug)
           APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f \( -path '*arm64*' -o -path '*aarch64*' \) -name '*.apk' | head -n 1)
           if [ -z "$APK" ]; then
+            # Tauri 的 aarch64 target 可能复用 universal 输出目录，取最新产物。
+            APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)
+          fi
+          if [ -z "$APK" ]; then
             echo "No arm64 APK produced"
             find src-tauri/gen/android/app/build/outputs -maxdepth 5 -type f || true
             exit 1
+          fi
+          if command -v unzip >/dev/null 2>&1; then
+            if ! unzip -l "$APK" | grep -q 'lib/arm64-v8a/'; then
+              echo "APK does not contain arm64-v8a libraries: $APK"
+              unzip -l "$APK" | grep 'lib/' | head -n 20 || true
+              exit 1
+            fi
           fi
           cp "$APK" "release/lrcruby-android-arm64-${SUFFIX}.apk"
           ls -lh release

@@ -5,6 +5,8 @@
 **注律 LrcRuby** 是一款面向 Windows、Linux 与 Android 的跨平台歌词工作台：本地离线生成粤拼 / 普通话拼音注音，默认接入 Google 免费翻译公共接口，也可切换任意 OpenAI Chat Completions 兼容 API 生成双语 LRC。界面采用清爽的亮 / 暗色自适应设计，桌面端为左右双栏，移动端自动切换为上下布局。
 
 - GitHub：[MCdianhei/lrcruby](https://github.com/MCdianhei/lrcruby)
+- 网页版：[mcdianhei.github.io/lrcruby](https://mcdianhei.github.io/lrcruby/)
+- 下载：[GitHub Releases](https://github.com/MCdianhei/lrcruby/releases)
 - X：[`@MCdianhei`](https://x.com/MCdianhei)
 
 ![普通文本注音工作台](docs/workbench-light.png)
@@ -34,8 +36,12 @@
 - **文件工作流**
   - 通过系统对话框导入单个 / 多个 `.lrc` 文件。
   - 支持从文件管理器直接拖入 `.lrc` 文件（Tauri 原生 `tauri://drag-drop` 事件）。
-  - 多文件自动进入批量队列，一键转换并导出到指定目录，文件名自动添加 `_jyutping`、`_pinyin` 或 `_bilingual` 后缀。
+  - 多文件自动进入批量队列，一键转换并导出到指定目录；网页版会自动打包为 ZIP 下载。
   - 预览区按时间戳、原文、制作人员、注音 / 译文分色显示。
+- **网页版**
+  - GitHub Pages 自动部署，浏览器打开即用。
+  - 注音、翻译、单文件导出、批量 ZIP 下载均可用。
+  - 浏览器不具备原生文件拖拽与目录写入能力，相关操作自动降级为文件选择器 / 下载。
 - **细节体验**
   - 一键复制结果、复制 LRC、导出 `.lrc`，带「已复制」反馈。
   - 亮 / 暗色主题、响应式布局、键盘快捷键 `Ctrl / Cmd + Enter`。
@@ -46,6 +52,7 @@
 | 层 | 技术 |
 | --- | --- |
 | 桌面 / 移动壳 | Tauri v2（Rust） |
+| 网页版 | Vite 静态构建 + GitHub Pages |
 | 前端 | Vue 3 Composition API + TypeScript + Vite |
 | 样式 | Tailwind CSS v4 |
 | 图标 | `lucide-vue-next` |
@@ -71,6 +78,9 @@ lrcruby/
 │  ├─ capabilities/default.json
 │  ├─ src/lib.rs             # 插件注册与拖入文件授权
 │  └─ tauri.conf.json
+├─ .github/workflows/
+│  ├─ pages.yml              # GitHub Pages 自动部署
+│  └─ release.yml            # 桌面 / Android 构建与 Release
 ├─ public/
 │  ├─ app-icon.svg
 │  └─ sponsor-wechat.jpg     # 微信赞赏码
@@ -120,11 +130,13 @@ Vite 固定使用 `http://localhost:1420`，与 `src-tauri/tauri.conf.json` 中�
 ```bash
 npm test
 npm run build
+npm run build:web
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
 - `npm test`：覆盖注音、LRC 解析、Google 免费翻译、AI 批量请求、取消与错误路径。
-- `npm run build`：`vue-tsc` 类型检查 + Vite 生产打包。
+- `npm run build`：桌面 / Android 使用的 `vue-tsc` 类型检查 + Vite 生产打包。
+- `npm run build:web`：GitHub Pages 子路径版本。
 - `cargo check`：验证 Rust 端、Tauri v2 插件与 capability 权限配置。
 
 ## 翻译引擎与 API 配置
@@ -196,6 +208,20 @@ cargo check --manifest-path src-tauri/Cargo.toml
 
 ## 打包
 
+### 网页版 / GitHub Pages
+
+网页版地址：<https://mcdianhei.github.io/lrcruby/>
+
+本地构建：
+
+```bash
+npm run build:web
+```
+
+该命令使用 `--mode github-pages`，Vite 的 `base` 会设为 `/lrcruby/`。如果 fork 后的仓库名不同，请同步修改 `vite.config.ts` 中的 GitHub Pages 子路径。
+
+推送 `main` 后，`.github/workflows/pages.yml` 会自动构建并部署。首次部署如果失败，请到仓库 **Settings → Pages**，将 **Source** 设为 **GitHub Actions** 后重新运行工作流。
+
 ### Windows / Linux 桌面端
 
 在目标系统上执行：
@@ -221,23 +247,43 @@ rustup target add aarch64-linux-android armv7-linux-androideabi \
   i686-linux-android x86_64-linux-android
 ```
 
-3. 初始化 Android 工程（只需一次）：
+3. 初始化 Android 工程（只需一次，生成 `src-tauri/gen/android`）：
 
 ```bash
-npm run tauri android init
+npm run android:init
 ```
 
 4. 开发与打包：
 
 ```bash
 # 真机 / 模拟器调试
-npm run tauri android dev
+npm run android:dev
 
-# 构建 APK / AAB
-npm run tauri android build
+# 构建 debug APK（无需签名，可直接安装测试）
+npm run android:build:debug
+
+# 构建 release APK / AAB（需自行配置签名）
+npm run android:build
 ```
 
-Android 上不支持桌面式文件拖拽，请使用「导入 .lrc」文件选择器。签名与发布配置请参考 [Tauri Android 文档](https://v2.tauri.app/distribute/)。
+Android 上不支持桌面式文件拖拽，请使用「导入 .lrc」文件选择器。正式发布签名请参考 [Tauri Android 文档](https://v2.tauri.app/distribute/sign/android/)。
+
+### GitHub Release
+
+推送 `v*` 标签会触发 `.github/workflows/release.yml`：
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+工作流会构建并附加：
+
+- Linux `.deb` / `.AppImage`
+- Windows NSIS `.exe`
+- Android debug-signed `.apk`
+
+首次 Release 的 Android APK 使用 CI 调试签名，适合直接安装测试；正式上架或长期分发建议在 GitHub Secrets 中配置自己的 Android 签名证书。
 
 ## Tauri 配置与权限
 

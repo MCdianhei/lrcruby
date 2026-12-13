@@ -33,7 +33,11 @@
     "targets": "all",
     "category": "Music",
     "shortDescription": "离线粤拼 / 拼音注音与 AI 双语 LRC 工作台",
-    "longDescription": "注律 LrcRuby 是一款离线的粤拼与普通话拼音注音工具，并支持通过 OpenAI 兼容 API 生成双语 LRC 歌词。",
+    "longDescription": "注律 LrcRuby 是一款离线的粤拼与普通话拼音注音工具，支持 Google 免费翻译与 OpenAI 兼容 API 双语 LRC 生成。",
+    "android": {
+      "minSdkVersion": 24,
+      "versionCode": 1
+    },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

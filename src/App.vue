@@ -50,6 +50,7 @@ import {
 } from '@/core'
 import { copyText } from '@/services/clipboard'
 import {
+  downloadZip,
   listenNativeFileDrop,
   pickExportDirectory,
   pickLrcFiles,
@@ -695,13 +696,16 @@ async function exportBatch(): Promise<void> {
   }
 
   let directory: string | null = null
-  try {
-    directory = await pickExportDirectory()
-  } catch (error) {
-    toast.push(formatError(error), 'error')
-    return
+  const nativeExport = isTauri()
+  if (nativeExport) {
+    try {
+      directory = await pickExportDirectory()
+    } catch (error) {
+      toast.push(formatError(error), 'error')
+      return
+    }
+    if (!directory) return
   }
-  if (!directory) return
 
   abortLrc()
   batchBusy.value = true
@@ -711,6 +715,7 @@ async function exportBatch(): Promise<void> {
   const mode = workMode.value
   const suffix = LRC_EXPORT_SUFFIX[mode]
   const transform = createLineTransformer(mode, controller.signal)
+  const browserFiles: Array<{ name: string; content: string }> = []
   let success = 0
   let failed = 0
   let cancelled = false
@@ -729,9 +734,13 @@ async function exportBatch(): Promise<void> {
       if (!item.content) throw new Error('文件内容为空。')
       const output = await processLrc(item.content, transform)
       const fileName = `${stripLrcExtension(item.name) || '歌词'}_${suffix}.lrc`
-      const targetPath = await writeLrcToDirectory(directory, fileName, output)
+      if (nativeExport && directory) {
+        item.outputPath = await writeLrcToDirectory(directory, fileName, output)
+      } else {
+        browserFiles.push({ name: fileName, content: output })
+        item.outputPath = `浏览器打包：${fileName}`
+      }
       item.output = output
-      item.outputPath = targetPath
       item.status = 'done'
       success += 1
     } catch (error) {
@@ -746,6 +755,14 @@ async function exportBatch(): Promise<void> {
     }
   }
 
+  if (!nativeExport && browserFiles.length > 0) {
+    try {
+      await downloadZip(browserFiles, `lrcruby_${suffix}.zip`)
+    } catch (error) {
+      toast.push(`打包下载失败：${formatError(error)}`, 'error')
+    }
+  }
+
   batchBusy.value = false
   batchController = null
 
@@ -754,7 +771,12 @@ async function exportBatch(): Promise<void> {
   } else if (failed > 0) {
     toast.push(`批量导出完成：${success} 成功，${failed} 失败。`, 'error')
   } else {
-    toast.push(`批量导出完成，共 ${success} 个文件。`, 'success')
+    toast.push(
+      nativeExport
+        ? `批量导出完成，共 ${success} 个文件。`
+        : `已打包下载 ${success} 个 LRC 文件。`,
+      'success',
+    )
   }
 }
 

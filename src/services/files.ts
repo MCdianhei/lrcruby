@@ -195,6 +195,38 @@ export async function saveLrcFile(
   return path
 }
 
+export interface DownloadFile {
+  name: string
+  content: string
+}
+
+export async function downloadZip(
+  files: DownloadFile[],
+  zipName: string,
+): Promise<void> {
+  if (files.length === 0) return
+
+  const { zipSync, strToU8 } = await import('fflate')
+  const entries: Record<string, Uint8Array> = {}
+  for (const file of files) {
+    entries[safeFileName(file.name)] = strToU8(file.content)
+  }
+
+  const zipped = zipSync(entries, { level: 6 })
+  const blob = new Blob([zipped.buffer as ArrayBuffer], {
+    type: 'application/zip',
+  })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = safeFileName(zipName)
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
+}
+
 export async function openExternal(url: string): Promise<void> {
   if (isTauri()) {
     try {

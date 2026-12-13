@@ -10,9 +10,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
+    "build:web": "vue-tsc --noEmit && vite build --mode github-pages",
     "preview": "vite preview",
     "test": "vitest run",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "android:init": "tauri android init",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build --apk",
+    "android:build:debug": "tauri android build --debug --apk"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
@@ -20,6 +25,7 @@
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-fs": "^2.8.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
+    "fflate": "^0.8.4",
     "lucide-vue-next": "^1.0.0",
     "pinyin-pro": "^3.29.5",
     "to-jyutping": "^3.1.1",

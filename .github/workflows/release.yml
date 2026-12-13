@@ -111,10 +111,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools platforms;android-37 build-tools;37.0.0'
+      - name: Show preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls -1 "$ANDROID_HOME/platforms" 2>/dev/null || true
+          ls -1 "$ANDROID_HOME/build-tools" 2>/dev/null || true
+          which sdkmanager || true
+          sdkmanager --list_installed 2>/dev/null | head -n 40 || true
 
       - name: Setup Android NDK
         id: setup-ndk

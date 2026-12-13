@@ -141,8 +141,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          node scripts/setup-android-signing.mjs
           if [ -n "$ANDROID_KEY_BASE64" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            node scripts/setup-android-signing.mjs
             echo "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/lrcruby-release.jks"
             cat > src-tauri/gen/android/keystore.properties <<EOF
           keyAlias=$ANDROID_KEY_ALIAS
@@ -159,10 +159,11 @@ jobs:
         env:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
+          set -o pipefail
           if [ "$ANDROID_SIGNED" = "true" ]; then
-            npm run tauri android build -- --ci --apk
+            npm run tauri android build -- --ci --apk 2>&1 | tee build-universal.log
           else
-            npm run tauri android build -- --ci --debug --apk
+            npm run tauri android build -- --ci --debug --apk 2>&1 | tee build-universal.log
           fi
 
       - name: Collect universal APK
@@ -185,10 +186,11 @@ jobs:
         env:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
+          set -o pipefail
           if [ "$ANDROID_SIGNED" = "true" ]; then
-            npm run tauri android build -- --ci --apk --target aarch64
+            npm run tauri android build -- --ci --apk --target aarch64 2>&1 | tee build-arm64.log
           else
-            npm run tauri android build -- --ci --debug --apk --target aarch64
+            npm run tauri android build -- --ci --debug --apk --target aarch64 2>&1 | tee build-arm64.log
           fi
 
       - name: Collect arm64 APK
@@ -217,6 +219,15 @@ jobs:
             echo "Verifying $apk"
             "$APKSIGNER" verify --print-certs "$apk"
           done
+
+      - name: Upload Android build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-build-log
+          path: build-*.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4

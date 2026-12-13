@@ -12,6 +12,9 @@ export interface TranslationSettings {
   baseUrl: string
   apiKey: string
   model: string
+  microsoftApiKey: string
+  microsoftRegion: string
+  microsoftEndpoint: string
 }
 
 export interface BatchFileItem {

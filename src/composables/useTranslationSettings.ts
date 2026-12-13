@@ -9,25 +9,39 @@ const DEFAULT_SETTINGS: TranslationSettings = {
   baseUrl: 'https://api.deepseek.com',
   apiKey: '',
   model: 'deepseek-chat',
+  microsoftApiKey: '',
+  microsoftRegion: 'eastasia',
+  microsoftEndpoint: 'https://api.cognitive.microsofttranslator.com',
 }
 
 export function useTranslationSettings() {
-  const settings = useStoredRef<TranslationSettings>(SETTINGS_KEY, {
+  const stored = useStoredRef<Partial<TranslationSettings>>(SETTINGS_KEY, {
     ...DEFAULT_SETTINGS,
   })
+
+  // 兼容旧版本 localStorage：缺失的新字段自动回退到默认值。
+  const settings = computed<TranslationSettings>(() => ({
+    ...DEFAULT_SETTINGS,
+    ...stored.value,
+  }))
 
   const isReady = computed(() => isTranslationReady(settings.value))
 
   function saveSettings(next: TranslationSettings): void {
-    settings.value = {
+    stored.value = {
       baseUrl: next.baseUrl.trim(),
       apiKey: next.apiKey.trim(),
       model: next.model.trim(),
+      microsoftApiKey: next.microsoftApiKey.trim(),
+      microsoftRegion: next.microsoftRegion.trim(),
+      microsoftEndpoint:
+        next.microsoftEndpoint.trim() ||
+        'https://api.cognitive.microsofttranslator.com',
     }
   }
 
   function resetSettings(): void {
-    settings.value = { ...DEFAULT_SETTINGS }
+    stored.value = { ...DEFAULT_SETTINGS }
   }
 
   return {

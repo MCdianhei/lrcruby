@@ -135,23 +135,88 @@ jobs:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: npm run tauri android init -- --ci --skip-targets-install
 
-      - name: Build debug APK
+      - name: Configure optional Android signing
+        env:
+          ANDROID_KEY_BASE64: ${{ secrets.ANDROID_KEY_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          node scripts/setup-android-signing.mjs
+          if [ -n "$ANDROID_KEY_BASE64" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEY_BASE64" | base64 -d > "$RUNNER_TEMP/lrcruby-release.jks"
+            cat > src-tauri/gen/android/keystore.properties <<EOF
+          keyAlias=$ANDROID_KEY_ALIAS
+          password=$ANDROID_KEY_PASSWORD
+          storeFile=$RUNNER_TEMP/lrcruby-release.jks
+          EOF
+            echo "ANDROID_SIGNED=true" >> "$GITHUB_ENV"
+          else
+            echo "ANDROID_SIGNED=false" >> "$GITHUB_ENV"
+            echo "::warning title=Android signing not configured::Falling back to debug-signed APKs. Add ANDROID_KEY_BASE64, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD secrets to build release-signed APKs."
+          fi
+
+      - name: Build universal APK
         env:
           NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-        run: npm run tauri android build -- --ci --debug --apk
+        run: |
+          if [ "$ANDROID_SIGNED" = "true" ]; then
+            npm run tauri android build -- --ci --apk
+          else
+            npm run tauri android build -- --ci --debug --apk
+          fi
 
-      - name: Collect APK
+      - name: Collect universal APK
         shell: bash
         run: |
           mkdir -p release
-          APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)
+          SUFFIX=$([ "$ANDROID_SIGNED" = "true" ] && echo release || echo debug)
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*universal*.apk' | head -n 1)
           if [ -z "$APK" ]; then
-            echo "No APK produced"
-            find src-tauri/gen/android/app/build/outputs -maxdepth 4 -type f || true
+            APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*.apk' | head -n 1)
+          fi
+          if [ -z "$APK" ]; then
+            echo "No universal APK produced"
+            find src-tauri/gen/android/app/build/outputs -maxdepth 5 -type f || true
             exit 1
           fi
-          cp "$APK" release/lrcruby-android-debug.apk
+          cp "$APK" "release/lrcruby-android-universal-${SUFFIX}.apk"
+
+      - name: Build arm64 APK
+        env:
+          NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          if [ "$ANDROID_SIGNED" = "true" ]; then
+            npm run tauri android build -- --ci --apk --target aarch64
+          else
+            npm run tauri android build -- --ci --debug --apk --target aarch64
+          fi
+
+      - name: Collect arm64 APK
+        shell: bash
+        run: |
+          SUFFIX=$([ "$ANDROID_SIGNED" = "true" ] && echo release || echo debug)
+          APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f \( -path '*arm64*' -o -path '*aarch64*' \) -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "No arm64 APK produced"
+            find src-tauri/gen/android/app/build/outputs -maxdepth 5 -type f || true
+            exit 1
+          fi
+          cp "$APK" "release/lrcruby-android-arm64-${SUFFIX}.apk"
           ls -lh release
+
+      - name: Verify release signatures
+        if: env.ANDROID_SIGNED == 'true'
+        shell: bash
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner not found"
+            exit 1
+          fi
+          for apk in release/*.apk; do
+            echo "Verifying $apk"
+            "$APKSIGNER" verify --print-certs "$apk"
+          done
 
       - name: Upload Android artifact
         uses: actions/upload-artifact@v4
@@ -189,12 +254,19 @@ jobs:
 
             离线粤拼 / 拼音注音与双语 LRC 工作台。
 
+            ### 本版更新
+
+            - 新增微软 Azure Translator（F0 免费额度），适合中国大陆网络。
+            - 中文环境默认选中微软翻译，可切换到 Google 或 AI 模型。
+            - Android 产物精简为 Universal APK 与 Arm64 APK。
+            - Android 支持通过 GitHub Secrets 自动进行 release 签名。
+
             ### 下载说明
 
             - **Web 版**：https://mcdianhei.github.io/lrcruby/
             - **Linux**：`.deb` 安装包或 `.AppImage` 单文件版本
             - **Windows**：NSIS `.exe` 安装程序
-            - **Android**：`lrcruby-android-debug.apk`，当前为 debug 签名，可直接安装测试；正式上架前请配置自己的 Android 签名。
+            - **Android**：提供 Universal 与 Arm64 两个 APK。文件名以 `-debug.apk` 结尾表示调试签名，可直接安装测试；配置仓库 Secrets 后会自动生成 release 签名版。
 
             遇到问题欢迎提交 Issue。
           files: |

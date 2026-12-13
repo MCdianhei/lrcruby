@@ -222,3 +222,75 @@ describe('translateLines · Google free provider', () => {
     ).rejects.toThrow('公共接口可能已限流')
   })
 })
+
+describe('translateLines · Microsoft Azure provider', () => {
+  it('sends a batch request with Azure headers and preserves line count', async () => {
+    const fetcher = vi.fn<Fetcher>(async (url, init) => {
+      expect(init.method).toBe('POST')
+      expect(url).toBe(
+        'https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=zh-Hans&to=en',
+      )
+      expect(init.headers['Ocp-Apim-Subscription-Key']).toBe('ms-key')
+      expect(init.headers['Ocp-Apim-Subscription-Region']).toBe('eastasia')
+      expect(JSON.parse(init.body ?? '[]')).toEqual([
+        { Text: '你好' },
+        { Text: '世界' },
+      ])
+      return jsonResponse([
+        { translations: [{ text: 'Hello', to: 'en' }] },
+        { translations: [{ text: 'World', to: 'en' }] },
+      ])
+    })
+
+    const result = await translateLines(['你好', '', '世界'], {
+      provider: 'microsoft',
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      microsoftApiKey: 'ms-key',
+      microsoftRegion: 'eastasia',
+      sourceLang: 'zh',
+      targetLang: 'en',
+      fetcher,
+    })
+
+    expect(result).toEqual(['Hello', '', 'World'])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('supports a custom Microsoft endpoint and omits auto source', async () => {
+    const fetcher = vi.fn<Fetcher>(async (url) => {
+      expect(url).toBe(
+        'https://api.translator.azure.cn/translate?api-version=3.0&to=zh-Hans',
+      )
+      return jsonResponse([{ translations: [{ text: '你好' }] }])
+    })
+
+    const result = await translateLines(['Hello'], {
+      provider: 'microsoft',
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      microsoftApiKey: 'ms-key',
+      microsoftEndpoint: 'https://api.translator.azure.cn/',
+      sourceLang: 'auto',
+      targetLang: 'zh',
+      fetcher,
+    })
+
+    expect(result).toEqual(['你好'])
+  })
+
+  it('requires a Microsoft API key', async () => {
+    await expect(
+      translateLines(['你好'], {
+        provider: 'microsoft',
+        baseUrl: '',
+        apiKey: '',
+        model: '',
+        sourceLang: 'zh',
+        targetLang: 'en',
+      }),
+    ).rejects.toThrow('Azure Translator 订阅 Key')
+  })
+})

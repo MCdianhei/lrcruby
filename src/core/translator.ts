@@ -24,17 +24,23 @@ export type Fetcher = (
   init: FetchInitLike,
 ) => Promise<FetchResponseLike>
 
-export type TranslationProvider = 'google' | 'ai'
+export type TranslationProvider = 'google' | 'microsoft' | 'ai'
 
 export interface TranslateConfig {
-  /** 翻译引擎：Google 公共免费接口，或 OpenAI 兼容 AI 服务。默认 ai。 */
+  /** 翻译引擎：Google 公共免费接口、微软 Azure Translator，或 OpenAI 兼容 AI 服务。 */
   provider?: TranslationProvider
-  /** API 根地址，例如 https://api.openai.com/v1。Google 模式无需填写。 */
+  /** API 根地址，例如 https://api.openai.com/v1。Google / 微软模式不需要。 */
   baseUrl: string
-  /** API Key。本地 Ollama 等无需鉴权的服务可以留空。Google 模式无需填写。 */
+  /** API Key。本地 Ollama 等无需鉴权的服务可以留空。Google 模式不需要。 */
   apiKey: string
-  /** 模型名，例如 deepseek-chat、gpt-4o-mini、qwen2.5:7b。Google 模式无需填写。 */
+  /** 模型名，例如 deepseek-chat、gpt-4o-mini、qwen2.5:7b。Google / 微软模式不需要。 */
   model: string
+  /** 微软 Azure Translator 的订阅 Key。 */
+  microsoftApiKey?: string
+  /** 微软 Azure 资源区域，例如 eastasia；全球资源可留空。 */
+  microsoftRegion?: string
+  /** 微软 Translator 端点，默认使用全球端点。 */
+  microsoftEndpoint?: string
   /** 源语言代码、英文名或任意可读描述，例如 zh、auto、Japanese。 */
   sourceLang: string
   /** 目标语言代码、英文名或任意可读描述。 */
@@ -185,6 +191,88 @@ export function isTranslationReady(config: {
       config.model.trim() &&
       (config.apiKey.trim() || isLocalBaseUrl(config.baseUrl)),
   )
+}
+
+export function isMicrosoftTranslationReady(config: {
+  microsoftApiKey?: string
+}): boolean {
+  return Boolean(config.microsoftApiKey?.trim())
+}
+
+const MICROSOFT_LANGUAGE_CODES: Record<string, string> = {
+  zh: 'zh-Hans',
+  'zh-cn': 'zh-Hans',
+  'zh-hans': 'zh-Hans',
+  'zh-tw': 'zh-Hant',
+  'zh-hant': 'zh-Hant',
+  yue: 'yue',
+  en: 'en',
+  'en-us': 'en',
+  'en-gb': 'en',
+  ja: 'ja',
+  'ja-jp': 'ja',
+  ko: 'ko',
+  'ko-kr': 'ko',
+  fr: 'fr',
+  de: 'de',
+  es: 'es',
+  pt: 'pt',
+  it: 'it',
+  ru: 'ru',
+  ar: 'ar',
+  th: 'th',
+  vi: 'vi',
+  id: 'id',
+  tr: 'tr',
+  nl: 'nl',
+  pl: 'pl',
+  sv: 'sv',
+  chinese: 'zh-Hans',
+  'simplified chinese': 'zh-Hans',
+  'traditional chinese': 'zh-Hant',
+  cantonese: 'yue',
+  english: 'en',
+  japanese: 'ja',
+  korean: 'ko',
+  french: 'fr',
+  german: 'de',
+  spanish: 'es',
+  portuguese: 'pt',
+  italian: 'it',
+  russian: 'ru',
+  arabic: 'ar',
+  thai: 'th',
+  vietnamese: 'vi',
+  indonesian: 'id',
+  turkish: 'tr',
+  dutch: 'nl',
+  polish: 'pl',
+  swedish: 'sv',
+}
+
+function microsoftLanguage(value: string, fallback: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return fallback
+  return MICROSOFT_LANGUAGE_CODES[trimmed.toLowerCase()] ?? trimmed
+}
+
+function microsoftTranslateUrl(config: TranslateConfig): string {
+  const endpoint = (
+    config.microsoftEndpoint?.trim() ||
+    'https://api.cognitive.microsofttranslator.com'
+  ).replace(/\/+$/, '')
+  const base = /\/translate$/i.test(endpoint)
+    ? endpoint
+    : `${endpoint}/translate`
+
+  const params = ['api-version=3.0']
+  const source = microsoftLanguage(config.sourceLang, 'auto')
+  const target = microsoftLanguage(config.targetLang, 'en')
+  if (source && source !== 'auto') {
+    params.push(`from=${encodeURIComponent(source)}`)
+  }
+  params.push(`to=${encodeURIComponent(target)}`)
+  return `${base}?${params.join('&')}`
 }
 
 function chatCompletionsUrl(baseUrl: string): string {
@@ -661,10 +749,116 @@ function createBatches(
   return batches
 }
 
+async function translateLinesWithMicrosoft(
+  lines: string[],
+  config: TranslateConfig,
+  indexes: number[],
+  result: string[],
+): Promise<string[]> {
+  const apiKey = config.microsoftApiKey?.trim()
+  if (!apiKey) {
+    throw new TranslationConfigError('请先填写微软 Azure Translator 订阅 Key。')
+  }
+
+  const fetcher = resolveFetcher(config)
+  const endpoint = microsoftTranslateUrl(config)
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'Ocp-Apim-Subscription-Key': apiKey,
+  }
+  const region = config.microsoftRegion?.trim()
+  if (region) headers['Ocp-Apim-Subscription-Region'] = region
+
+  const batches = createBatches(
+    indexes,
+    lines,
+    Math.min(40, Math.max(1, config.maxLinesPerBatch ?? 40)),
+    Math.min(8000, Math.max(500, config.maxCharsPerBatch ?? 8000)),
+  )
+  let completed = 0
+
+  for (const batch of batches) {
+    abortIfNeeded(config.signal)
+
+    let response: FetchResponseLike
+    try {
+      response = await fetcher(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(batch.texts.map((text) => ({ Text: text }))),
+        signal: config.signal,
+      })
+    } catch (error) {
+      if (config.signal?.aborted || isAbortError(error)) {
+        throw new TranslationCancelledError()
+      }
+      throw new Error(
+        `无法连接微软翻译：${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+
+    const rawBody = await response.text()
+    if (!response.ok) {
+      let detail = rawBody.trim()
+      try {
+        const parsed = JSON.parse(rawBody) as {
+          error?: { message?: string; code?: number | string }
+        }
+        detail =
+          parsed.error?.message ??
+          (parsed.error?.code !== undefined ? `错误码 ${parsed.error.code}` : detail)
+      } catch {
+        // 保留原始响应文本。
+      }
+      const hint =
+        response.status === 401 || response.status === 403
+          ? ' 请检查 Azure Translator Key 与区域（Region）是否正确。'
+          : ''
+      throw new Error(
+        `微软翻译返回 ${response.status}${response.statusText ? ` ${response.statusText}` : ''}：${detail.slice(0, 400) || '未知错误'}${hint}`,
+      )
+    }
+
+    let payload: unknown
+    try {
+      payload = JSON.parse(rawBody)
+    } catch {
+      throw new Error('微软翻译返回了无法解析的响应。')
+    }
+
+    if (!Array.isArray(payload) || payload.length !== batch.texts.length) {
+      throw new Error(
+        `微软翻译结果行数不一致（期望 ${batch.texts.length} 行，收到 ${Array.isArray(payload) ? payload.length : 0} 行）。`,
+      )
+    }
+
+    const translated = payload.map((item, index) => {
+      if (!item || typeof item !== 'object') return batch.texts[index]
+      const translations = (item as { translations?: unknown }).translations
+      if (!Array.isArray(translations) || translations.length === 0) {
+        return batch.texts[index]
+      }
+      const text = (translations[0] as { text?: unknown }).text
+      return typeof text === 'string' ? normalizeTranslatedLine(text) : batch.texts[index]
+    })
+
+    batch.indexes.forEach((index, position) => {
+      result[index] = translated[position] ?? lines[index]
+    })
+
+    completed += batch.indexes.length
+    config.onProgress?.(completed, indexes.length)
+  }
+
+  return result
+}
+
 /**
  * 批量翻译歌词，严格保持输入输出行数一一对应。
  *
  * - provider = 'google'：使用 Google 公共免费翻译接口，无需 API Key。
+ * - provider = 'microsoft'：使用 Microsoft Azure Translator，需要免费 F0 Key。
  * - provider = 'ai'（默认）：使用 OpenAI Chat Completions 兼容协议。
  *
  * 空行不发送给模型或公共服务，但会原样保留在返回数组中。
@@ -687,6 +881,10 @@ export async function translateLines(
 
   if (config.provider === 'google') {
     return translateLinesWithGoogle(lines, config, indexes, result)
+  }
+
+  if (config.provider === 'microsoft') {
+    return translateLinesWithMicrosoft(lines, config, indexes, result)
   }
 
   const maxLines = Math.max(1, config.maxLinesPerBatch ?? 24)

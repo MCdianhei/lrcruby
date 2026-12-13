@@ -1,6 +1,6 @@
 [package]
 name = "lrcruby"
-version = "0.1.0"
+version = "0.1.1"
 description = "注律 LrcRuby — 离线粤拼 / 拼音注音与 AI 双语 LRC 工作台"
 authors = ["LrcRuby"]
 edition = "2021"

@@ -17,6 +17,7 @@ export {
   type LrcTransform,
 } from './lrcParser'
 export {
+  isMicrosoftTranslationReady,
   isTranslationReady,
   TRANSLATION_PRESETS,
   translateLines,

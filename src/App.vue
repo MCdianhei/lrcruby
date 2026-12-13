@@ -41,6 +41,7 @@ import { useToast } from '@/composables/useToast'
 import { useTranslationSettings } from '@/composables/useTranslationSettings'
 import {
   convertPhonetic,
+  isMicrosoftTranslationReady,
   processLrc,
   translateLines,
   TranslationCancelledError,
@@ -80,9 +81,13 @@ const toneStyle = ref<ToneStyle>('mark')
 const autoTranslate = ref(true)
 const sourceLang = ref('auto')
 const targetLang = ref('en')
+const defaultTranslationProvider: TranslationProvider =
+  typeof navigator !== 'undefined' && /^zh/i.test(navigator.language)
+    ? 'microsoft'
+    : 'google'
 const translationProvider = useStoredRef<TranslationProvider>(
   'lrcruby:translation-provider',
-  'google',
+  defaultTranslationProvider,
 )
 
 const textInput = ref('')
@@ -115,9 +120,17 @@ const toast = useToast()
 const isFreeTranslation = computed(
   () => translationProvider.value === 'google',
 )
-const translationReady = computed(
-  () => isFreeTranslation.value || isReady.value,
+const isMicrosoftTranslation = computed(
+  () => translationProvider.value === 'microsoft',
 )
+const microsoftReady = computed(() =>
+  isMicrosoftTranslationReady(settings.value),
+)
+const translationReady = computed(() => {
+  if (isFreeTranslation.value) return true
+  if (isMicrosoftTranslation.value) return microsoftReady.value
+  return isReady.value
+})
 
 let textDebounce: number | undefined
 let textController: AbortController | null = null
@@ -232,6 +245,7 @@ const lrcPreviewLabel = computed(() => {
   if (isPhoneticMode.value) return '本地实时注音'
   if (!translationReady.value) return '等待配置 API'
   if (isFreeTranslation.value) return 'Google 免费翻译'
+  if (isMicrosoftTranslation.value) return '微软翻译'
   return autoTranslate.value ? 'AI 自动翻译' : '手动翻译'
 })
 
@@ -276,6 +290,9 @@ function createLineTransformer(
       baseUrl: snapshot.baseUrl,
       apiKey: snapshot.apiKey,
       model: snapshot.model,
+      microsoftApiKey: snapshot.microsoftApiKey,
+      microsoftRegion: snapshot.microsoftRegion,
+      microsoftEndpoint: snapshot.microsoftEndpoint,
       sourceLang: source,
       targetLang: target,
       signal,
@@ -337,6 +354,9 @@ async function runTextTranslation(fromAuto = false): Promise<void> {
       baseUrl: settings.value.baseUrl,
       apiKey: settings.value.apiKey,
       model: settings.value.model,
+      microsoftApiKey: settings.value.microsoftApiKey,
+      microsoftRegion: settings.value.microsoftRegion,
+      microsoftEndpoint: settings.value.microsoftEndpoint,
       sourceLang: translationSource.value,
       targetLang: translationTarget.value,
       signal: controller.signal,
@@ -929,7 +949,7 @@ onBeforeUnmount(() => {
 
             <IconButton
               label="翻译 API 设置"
-              :active="isReady"
+              :active="isReady || microsoftReady"
               @click="settingsModalOpen = true"
             >
               <Settings2 :size="17" />
@@ -1063,7 +1083,7 @@ onBeforeUnmount(() => {
               <span class="whitespace-nowrap text-[10px]" style="color: var(--text-muted)">
                 引擎
               </span>
-              <div class="segmented" title="Google 免费翻译开箱即用；AI 模型质量更高但需要自行配置 API">
+              <div class="segmented" title="Google / 微软适合快速翻译；AI 模型质量更高但需要自行配置">
                 <button
                   type="button"
                   :class="{ 'is-active': isFreeTranslation }"
@@ -1073,7 +1093,14 @@ onBeforeUnmount(() => {
                 </button>
                 <button
                   type="button"
-                  :class="{ 'is-active': !isFreeTranslation }"
+                  :class="{ 'is-active': isMicrosoftTranslation }"
+                  @click="translationProvider = 'microsoft'"
+                >
+                  微软翻译
+                </button>
+                <button
+                  type="button"
+                  :class="{ 'is-active': !isFreeTranslation && !isMicrosoftTranslation }"
                   @click="translationProvider = 'ai'"
                 >
                   AI 模型
@@ -1090,6 +1117,24 @@ onBeforeUnmount(() => {
               <Sparkles :size="11" />
               Google · 无需配置
             </span>
+            <span
+              v-else-if="isMicrosoftTranslation && microsoftReady"
+              class="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px]"
+              style="color: var(--accent); background: var(--accent-soft)"
+              title="使用 Microsoft Azure Translator，已配置订阅 Key"
+            >
+              <span class="status-dot" />
+              微软已就绪
+            </span>
+            <button
+              v-else-if="isMicrosoftTranslation"
+              type="button"
+              class="btn btn-soft !min-h-8 !py-1 text-[11px]"
+              @click="settingsModalOpen = true"
+            >
+              <KeyRound :size="13" />
+              配置微软 Key
+            </button>
             <button
               v-else-if="!isReady"
               type="button"
@@ -1097,7 +1142,7 @@ onBeforeUnmount(() => {
               @click="settingsModalOpen = true"
             >
               <KeyRound :size="13" />
-              配置翻译 API
+              配置 AI API
             </button>
             <span
               v-else
@@ -1105,7 +1150,7 @@ onBeforeUnmount(() => {
               style="color: var(--accent); background: var(--accent-soft)"
             >
               <span class="status-dot" />
-              API 已就绪
+              AI 已就绪
             </span>
 
             <button
@@ -1141,7 +1186,7 @@ onBeforeUnmount(() => {
             style="color: var(--text-muted)"
           >
             <span class="status-dot" :style="{ color: 'var(--accent)' }" />
-            {{ isPhoneticMode ? '所有注音均在本机完成' : isFreeTranslation ? '文本会发送至 Google 免费翻译接口' : '译文只发送到你配置的 API' }}
+            {{ isPhoneticMode ? '所有注音均在本机完成' : isFreeTranslation ? '文本会发送至 Google 免费翻译接口' : isMicrosoftTranslation ? '文本会发送至 Microsoft 翻译接口' : '译文只发送到你配置的 API' }}
           </span>
         </div>
       </div>
@@ -1182,8 +1227,10 @@ onBeforeUnmount(() => {
                 ? isPhoneticMode
                   ? '粤拼使用词组级上下文消歧；标点、英文和数字保持原样。'
                   : isFreeTranslation
-                    ? '默认使用 Google 免费公共接口，无需 API Key；也可切换到自定义 AI 模型。'
-                    : '基于 OpenAI Chat Completions 兼容协议，直连你自己的模型服务。'
+                    ? '默认使用 Google 免费公共接口，无需 API Key；也可切换到微软翻译或自定义 AI 模型。'
+                    : isMicrosoftTranslation
+                      ? '使用 Microsoft Azure Translator 免费 F0 Key，大陆网络通常可直接访问。'
+                      : '基于 OpenAI Chat Completions 兼容协议，直连你自己的模型服务。'
                 : '支持时间标签、多时间标签、元信息与制作人员行识别，原文与注音 / 译文严格成对。'
             }}
           </p>
@@ -1202,13 +1249,15 @@ onBeforeUnmount(() => {
 
       <Transition name="fade">
         <div
-          v-if="isTranslateMode && !isFreeTranslation && !isReady"
+          v-if="isTranslateMode && !translationReady"
           class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border px-3.5 py-2.5"
           style="border-color: var(--border); background: var(--warning-soft)"
         >
           <Info :size="16" class="shrink-0" style="color: var(--warning)" />
           <div class="min-w-0 flex-1 text-xs leading-relaxed" style="color: var(--text-secondary)">
-            已选择 AI 翻译模式。填写 Base URL、API Key 与模型后即可使用；本地 Ollama 可以留空 Key。
+            {{ isMicrosoftTranslation
+              ? '微软翻译需要 Azure Translator 的免费 F0 订阅 Key。填写 Key 与区域后即可使用，大陆网络通常可直接访问。'
+              : '已选择 AI 模型模式。填写 Base URL、API Key 与模型后即可使用；本地 Ollama 可以留空 Key。' }}
           </div>
           <button
             type="button"
@@ -1246,7 +1295,7 @@ onBeforeUnmount(() => {
                 class="ml-auto rounded-full px-2 py-0.5 text-[9px]"
                 style="background: var(--surface-muted); color: var(--text-muted)"
               >
-                {{ isPhoneticMode ? '实时 · 本地' : isFreeTranslation ? '免费 · 防抖' : 'AI · 防抖' }}
+                {{ isPhoneticMode ? '实时 · 本地' : isFreeTranslation ? '免费 · 防抖' : isMicrosoftTranslation ? '微软 · 防抖' : 'AI · 防抖' }}
               </span>
             </header>
 
@@ -1416,13 +1465,13 @@ onBeforeUnmount(() => {
                 </div>
                 <p class="max-w-xs text-xs leading-relaxed">{{ outputPlaceholder }}</p>
                 <button
-                  v-if="isTranslateMode && !isFreeTranslation && !isReady"
+                  v-if="isTranslateMode && !translationReady"
                   type="button"
                   class="btn btn-soft !min-h-8 !py-1 text-[11px]"
                   @click="settingsModalOpen = true"
                 >
                   <KeyRound :size="13" />
-                  配置翻译 API
+                  {{ isMicrosoftTranslation ? '配置微软 Key' : '配置 AI API' }}
                 </button>
               </div>
 
@@ -1442,9 +1491,9 @@ onBeforeUnmount(() => {
               style="border-color: var(--border); background: var(--bg-elevated); color: var(--text-muted)"
             >
               <span>
-                {{ isPhoneticMode ? 'to-jyutping · pinyin-pro' : `${isFreeTranslation ? 'Google 免费翻译' : settings.model || 'AI 模型'} · ${translationRoute}` }}
+                {{ isPhoneticMode ? 'to-jyutping · pinyin-pro' : `${isFreeTranslation ? 'Google 免费翻译' : isMicrosoftTranslation ? '微软翻译' : settings.model || 'AI 模型'} · ${translationRoute}` }}
               </span>
-              <span>{{ isPhoneticMode ? '零网络请求' : isFreeTranslation ? 'Google 公共接口 · 可能限流' : '密钥仅存储在本机' }}</span>
+              <span>{{ isPhoneticMode ? '零网络请求' : isFreeTranslation ? 'Google 公共接口 · 可能限流' : isMicrosoftTranslation ? 'Azure F0 · Key 仅在本机' : '密钥仅存储在本机' }}</span>
             </footer>
           </section>
         </div>

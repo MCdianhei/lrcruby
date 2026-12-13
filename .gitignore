@@ -14,6 +14,12 @@ src-tauri/target
 src-tauri/gen
 src-tauri/.cargo
 
+# Android signing secrets
+*.jks
+*.keystore
+keystore.properties
+keystore.b64
+
 # editor / system
 .vscode/*
 !.vscode/extensions.json

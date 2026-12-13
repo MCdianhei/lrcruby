@@ -1,7 +1,7 @@
 {
   "name": "lrcruby",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "注律 LrcRuby — 离线的粤拼 / 拼音歌词注音与 AI 双语 LRC 工作台",
   "engines": {

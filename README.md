@@ -2,7 +2,7 @@
 
 > 让每一行歌词，都有回响。
 
-**注律 LrcRuby** 是一款面向 Windows、Linux 与 Android 的跨平台歌词工作台：本地离线生成粤拼 / 普通话拼音注音，默认接入 Google 免费翻译公共接口，也可切换任意 OpenAI Chat Completions 兼容 API 生成双语 LRC。界面采用清爽的亮 / 暗色自适应设计，桌面端为左右双栏，移动端自动切换为上下布局。
+**注律 LrcRuby** 是一款面向 Windows、Linux 与 Android 的跨平台歌词工作台：本地离线生成粤拼 / 普通话拼音注音，支持 Google 免费翻译、微软 Azure Translator 与任意 OpenAI Chat Completions 兼容 API。界面采用清爽的亮 / 暗色自适应设计，桌面端为左右双栏，移动端自动切换为上下布局。
 
 - GitHub：[MCdianhei/lrcruby](https://github.com/MCdianhei/lrcruby)
 - 网页版：[mcdianhei.github.io/lrcruby](https://mcdianhei.github.io/lrcruby/)
@@ -22,12 +22,13 @@
   - 普通话 → 拼音：使用 `pinyin-pro`，支持声调符号（`zhōng wén`）与数字声调（`zhong1 wen2`）。
   - 支持空格分隔 / 无空格连写；标点、英文、数字与换行保持原样。
   - 自定义粤拼覆盖词典，优先于内置词库，保存在本机。
-- **免费 / AI 双语翻译**
-  - 默认使用 Google 免费翻译公共接口，无需 API Key，开箱即用。
-  - 可一键切换 AI 模型模式，兼容 OpenAI Chat Completions 协议，可连接 DeepSeek、OpenAI、Ollama 或自建服务。
+- **免费 / 微软 / AI 双语翻译**
+  - Google 免费模式无需 API Key，开箱即用；中文浏览器环境默认选中微软翻译。
+  - 可切换 **微软翻译（Azure Translator F0）**：大陆网络通常可直接访问，需要免费 Azure Key。
+  - 可切换 AI 模型模式，兼容 OpenAI Chat Completions 协议，可连接 DeepSeek、OpenAI、Ollama 或自建服务。
   - 内置中文 ↔ 英文、中文 → 日文、日文 → 中文、中文 → 韩文、自动检测 → 英文 / 中文等快捷模式。
   - 支持任意源语言 / 目标语言；多行歌词自动分段批量请求，严格保持行数一一对应。
-  - 支持取消请求、错误提示、连通性测试；AI 配置持久化在 `localStorage`。
+  - 支持取消请求、错误提示、连通性测试；配置持久化在 `localStorage`。
 - **LRC 双行生成**
   - 精准识别 `[02:53.038]`、`[02:53.03]` 等时间标签，以及单行多时间标签。
   - 保留 `[ti:]`、`[ar:]`、`[al:]`、`[by:]`、`[offset:]` 等元信息与所有原始行。
@@ -57,7 +58,7 @@
 | 样式 | Tailwind CSS v4 |
 | 图标 | `lucide-vue-next` |
 | 注音 | `to-jyutping`、`pinyin-pro` |
-| AI | Google 免费翻译公共接口 / OpenAI Chat Completions 兼容协议 |
+| AI | Google 免费翻译 / Microsoft Azure Translator / OpenAI 兼容协议 |
 | 测试 | Vitest |
 
 ## 目录结构
@@ -67,7 +68,7 @@ lrcruby/
 ├─ src/
 │  ├─ core/                  # 纯 TS 核心引擎，可复用到微信小程序
 │  │  ├─ phonetic.ts         # 粤拼 / 拼音转换
-│  │  ├─ translator.ts       # Google 免费翻译 / AI 批量翻译
+│  │  ├─ translator.ts       # Google / 微软 / AI 批量翻译
 │  │  └─ lrcParser.ts        # LRC 解析与双行生成
 │  ├─ components/            # 工作台组件与弹窗
 │  ├─ composables/           # 主题、词典、API 设置、Toast
@@ -81,6 +82,8 @@ lrcruby/
 ├─ .github/workflows/
 │  ├─ pages.yml              # GitHub Pages 自动部署
 │  └─ release.yml            # 桌面 / Android 构建与 Release
+├─ scripts/
+│  └─ setup-android-signing.mjs # CI 注入 Android release 签名
 ├─ public/
 │  ├─ app-icon.svg
 │  └─ sponsor-wechat.jpg     # 微信赞赏码
@@ -134,21 +137,32 @@ npm run build:web
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
-- `npm test`：覆盖注音、LRC 解析、Google 免费翻译、AI 批量请求、取消与错误路径。
+- `npm test`：覆盖注音、LRC 解析、Google 免费翻译、微软翻译、AI 批量请求、取消与错误路径。
 - `npm run build`：桌面 / Android 使用的 `vue-tsc` 类型检查 + Vite 生产打包。
 - `npm run build:web`：GitHub Pages 子路径版本。
 - `cargo check`：验证 Rust 端、Tauri v2 插件与 capability 权限配置。
 
 ## 翻译引擎与 API 配置
 
-工作台参数栏可在 **Google 免费 / AI 模型** 之间切换。
+工作台参数栏可在 **Google 免费 / 微软翻译 / AI 模型** 之间切换。中文浏览器环境默认选中微软翻译。
 
 ### Google 免费翻译
 
-- 默认引擎，无需 API Key，安装后即可使用。
+- 无需 API Key，安装后即可使用。
 - 使用 Google 公开翻译接口，输入文本会发送到 `translate.googleapis.com`。
 - 适合快速翻译；这是公共免费接口，可能限流、变更或停止服务，不提供 SLA。
-- 如遇限流或需要更高翻译质量，可切换到 AI 模型模式。
+- 中国大陆网络可能无法直接访问，可切换到微软翻译。
+
+### 微软翻译（Azure Translator F0）
+
+- 使用官方 Azure Translator API，大陆网络通常可直接访问。
+- 需要 Azure 账户与 Translator 资源。选择 **F0 免费层**，每月约 200 万字符免费额度。
+- 在右上角设置中填写：
+  - **Azure Translator Key**
+  - **Region**：资源所在地，例如 `eastasia`、`japaneast`；全球资源可留空
+  - **Endpoint**：默认 `https://api.cognitive.microsofttranslator.com`
+- 官方 API 支持 CORS，可直接在网页版调用。
+- 微软曾提供的 Edge 免 Key 接口已于 2026 年停用，因此目前稳定可用的微软方案是 Azure F0 Key。
 
 ### AI 模型
 
@@ -262,28 +276,88 @@ npm run android:dev
 # 构建 debug APK（无需签名，可直接安装测试）
 npm run android:build:debug
 
-# 构建 release APK / AAB（需自行配置签名）
+# 构建 release APK（需要签名配置）
 npm run android:build
 ```
 
-Android 上不支持桌面式文件拖拽，请使用「导入 .lrc」文件选择器。正式发布签名请参考 [Tauri Android 文档](https://v2.tauri.app/distribute/sign/android/)。
+Android 上不支持桌面式文件拖拽，请使用「导入 .lrc」文件选择器。
+
+### Android 签名
+
+正式版 APK 必须使用固定签名，否则无法覆盖安装后续版本。**请备份 keystore 与密码，丢失后无法更新已发布应用。**
+
+1. 生成 keystore（一次性）：
+
+```bash
+keytool -genkeypair -v \
+  -keystore ~/lrcruby-release.jks \
+  -alias lrcruby \
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+2. 初始化 Android 工程后，创建 `src-tauri/gen/android/keystore.properties`：
+
+```properties
+keyAlias=lrcruby
+password=你的密码
+storeFile=/绝对路径/lrcruby-release.jks
+```
+
+3. 让生成的 Gradle 工程读取签名配置（GitHub Actions 会自动执行）：
+
+```bash
+node scripts/setup-android-signing.mjs
+```
+
+4. 重新构建：
+
+```bash
+npm run android:build
+```
+
+#### GitHub Actions 签名
+
+在仓库 **Settings → Secrets and variables → Actions** 添加：
+
+| Secret | 内容 |
+| --- | --- |
+| `ANDROID_KEY_BASE64` | keystore 的 Base64 文本 |
+| `ANDROID_KEY_ALIAS` | `lrcruby`（或你创建时的 alias） |
+| `ANDROID_KEY_PASSWORD` | keystore 与 key 的密码 |
+
+Linux / macOS 生成 Base64：
+
+```bash
+base64 -w 0 ~/lrcruby-release.jks > keystore.b64
+```
+
+Windows PowerShell：
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\lrcruby-release.jks")) | Set-Content keystore.b64
+```
+
+配置三个 Secret 后，Release 工作流会自动构建 **release 签名** 的 Universal 与 Arm64 APK。未配置时自动回退为 debug 签名 APK，便于安装测试。
+
+发布新版本时请同时递增 `src-tauri/tauri.conf.json` 中的 `bundle.android.versionCode`，否则 Android 可能拒绝覆盖安装。
 
 ### GitHub Release
 
 推送 `v*` 标签会触发 `.github/workflows/release.yml`：
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.1.1
+git push origin v0.1.1
 ```
 
 工作流会构建并附加：
 
 - Linux `.deb` / `.AppImage`
 - Windows NSIS `.exe`
-- Android debug-signed `.apk`
+- Android **Universal APK**
+- Android **Arm64 APK**
 
-首次 Release 的 Android APK 使用 CI 调试签名，适合直接安装测试；正式上架或长期分发建议在 GitHub Secrets 中配置自己的 Android 签名证书。
+Android 只保留 Universal 与 Arm64 两种产物，减少构建时间与下载体积。
 
 ## Tauri 配置与权限
 
@@ -311,6 +385,7 @@ git push origin v0.1.0
 
 - 粤拼、拼音、LRC 解析与双行拼接全部在本机完成。
 - Google 免费翻译模式会将待翻译文本发送到 `translate.googleapis.com`。
+- 微软翻译模式会将待翻译文本发送到 `api.cognitive.microsofttranslator.com`（或你填写的 Azure Endpoint）。
 - AI 模型模式会将待翻译文本发送到你自行配置的 API 地址。
 - API Key、模型、翻译引擎选择与自定义词典仅保存在本机 `localStorage`，不经过注律的中转服务器。
 - 请仅使用你信任的翻译服务。

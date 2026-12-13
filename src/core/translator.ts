@@ -15,7 +15,7 @@ export interface FetchResponseLike {
 export interface FetchInitLike {
   method: string
   headers: Record<string, string>
-  body: string
+  body?: string
   signal?: AbortSignal
 }
 
@@ -24,12 +24,16 @@ export type Fetcher = (
   init: FetchInitLike,
 ) => Promise<FetchResponseLike>
 
+export type TranslationProvider = 'google' | 'ai'
+
 export interface TranslateConfig {
-  /** API 根地址，例如 https://api.openai.com/v1 */
+  /** 翻译引擎：Google 公共免费接口，或 OpenAI 兼容 AI 服务。默认 ai。 */
+  provider?: TranslationProvider
+  /** API 根地址，例如 https://api.openai.com/v1。Google 模式无需填写。 */
   baseUrl: string
-  /** API Key。本地 Ollama 等无需鉴权的服务可以留空。 */
+  /** API Key。本地 Ollama 等无需鉴权的服务可以留空。Google 模式无需填写。 */
   apiKey: string
-  /** 模型名，例如 deepseek-chat、gpt-4o-mini、qwen2.5:7b */
+  /** 模型名，例如 deepseek-chat、gpt-4o-mini、qwen2.5:7b。Google 模式无需填写。 */
   model: string
   /** 源语言代码、英文名或任意可读描述，例如 zh、auto、Japanese。 */
   sourceLang: string
@@ -88,6 +92,61 @@ const LANGUAGE_NAMES: Record<string, string> = {
   nl: 'Dutch',
   pl: 'Polish',
   sv: 'Swedish',
+}
+
+const GOOGLE_TRANSLATE_ENDPOINT =
+  'https://translate.googleapis.com/translate_a/single'
+
+const GOOGLE_LANGUAGE_CODES: Record<string, string> = {
+  auto: 'auto',
+  zh: 'zh-CN',
+  'zh-cn': 'zh-CN',
+  'zh-hans': 'zh-CN',
+  'zh-tw': 'zh-TW',
+  'zh-hant': 'zh-TW',
+  yue: 'yue',
+  en: 'en',
+  'en-us': 'en',
+  'en-gb': 'en',
+  ja: 'ja',
+  'ja-jp': 'ja',
+  ko: 'ko',
+  'ko-kr': 'ko',
+  fr: 'fr',
+  de: 'de',
+  es: 'es',
+  pt: 'pt',
+  it: 'it',
+  ru: 'ru',
+  ar: 'ar',
+  th: 'th',
+  vi: 'vi',
+  id: 'id',
+  tr: 'tr',
+  nl: 'nl',
+  pl: 'pl',
+  sv: 'sv',
+  chinese: 'zh-CN',
+  'simplified chinese': 'zh-CN',
+  'traditional chinese': 'zh-TW',
+  cantonese: 'yue',
+  english: 'en',
+  japanese: 'ja',
+  korean: 'ko',
+  french: 'fr',
+  german: 'de',
+  spanish: 'es',
+  portuguese: 'pt',
+  italian: 'it',
+  russian: 'ru',
+  arabic: 'ar',
+  thai: 'th',
+  vietnamese: 'vi',
+  indonesian: 'id',
+  turkish: 'tr',
+  dutch: 'nl',
+  polish: 'pl',
+  swedish: 'sv',
 }
 
 export class TranslationCancelledError extends Error {
@@ -240,6 +299,209 @@ function isAbortError(error: unknown): boolean {
   )
 }
 
+function googleLanguage(value: string, fallback: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return fallback
+  return GOOGLE_LANGUAGE_CODES[trimmed.toLowerCase()] ?? trimmed
+}
+
+function resolveFetcher(config: TranslateConfig): Fetcher {
+  const fetcher =
+    config.fetcher ??
+    (globalThis.fetch as unknown as Fetcher | undefined)
+  if (!fetcher) {
+    throw new TranslationConfigError(
+      '当前环境没有 fetch；请为翻译模块注入自定义 Fetcher。',
+    )
+  }
+  return fetcher
+}
+
+function splitGoogleQuery(text: string, maxLength = 1600): string[] {
+  if (text.length <= maxLength) return [text]
+
+  const chunks: string[] = []
+  let rest = text
+
+  while (rest.length > maxLength) {
+    const window = rest.slice(0, maxLength)
+    const punctuationBreak = Math.max(
+      window.lastIndexOf('。'),
+      window.lastIndexOf('！'),
+      window.lastIndexOf('？'),
+      window.lastIndexOf('.'),
+      window.lastIndexOf('!'),
+      window.lastIndexOf('?'),
+      window.lastIndexOf('\n'),
+      window.lastIndexOf(' '),
+    )
+    const cut = punctuationBreak >= maxLength * 0.55 ? punctuationBreak + 1 : maxLength
+    chunks.push(rest.slice(0, cut))
+    rest = rest.slice(cut)
+  }
+
+  if (rest) chunks.push(rest)
+  return chunks
+}
+
+async function requestGoogleText(
+  text: string,
+  config: TranslateConfig,
+  fetcher: Fetcher,
+): Promise<string> {
+  const chunks = splitGoogleQuery(text)
+  const translated: string[] = []
+
+  for (const chunk of chunks) {
+    abortIfNeeded(config.signal)
+
+    const source = googleLanguage(config.sourceLang, 'auto')
+    const target = googleLanguage(config.targetLang, 'en')
+    const url =
+      `${GOOGLE_TRANSLATE_ENDPOINT}?client=gtx&sl=${encodeURIComponent(source)}` +
+      `&tl=${encodeURIComponent(target)}&dt=t&q=${encodeURIComponent(chunk)}`
+
+    let response: FetchResponseLike
+    try {
+      response = await fetcher(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal: config.signal,
+      })
+    } catch (error) {
+      if (config.signal?.aborted || isAbortError(error)) {
+        throw new TranslationCancelledError()
+      }
+      throw new Error(
+        `无法连接 Google 免费翻译：${error instanceof Error ? error.message : String(error)}。可切换到 AI 模型后重试。`,
+      )
+    }
+
+    const rawBody = await response.text()
+    if (!response.ok) {
+      throw new Error(
+        `Google 免费翻译返回 ${response.status}${response.statusText ? ` ${response.statusText}` : ''}。公共接口可能已限流，请稍后重试或切换到 AI 模型。`,
+      )
+    }
+
+    let payload: unknown
+    try {
+      payload = JSON.parse(rawBody)
+    } catch {
+      throw new Error('Google 免费翻译返回了无法解析的响应。')
+    }
+
+    if (!Array.isArray(payload) || !Array.isArray(payload[0])) {
+      throw new Error('Google 免费翻译返回的数据格式不符合预期。')
+    }
+
+    const value = (payload[0] as unknown[])
+      .map((segment) => {
+        if (Array.isArray(segment) && typeof segment[0] === 'string') {
+          return segment[0]
+        }
+        return ''
+      })
+      .join('')
+
+    if (!value.trim() && chunk.trim()) {
+      throw new Error('Google 免费翻译返回了空结果，请稍后重试。')
+    }
+
+    translated.push(value)
+  }
+
+  return translated.join(' ')
+}
+
+function splitGoogleLineResults(value: string, count: number): string[] | null {
+  if (count === 1) return [normalizeTranslatedLine(value)]
+
+  const normalized = value.replace(/\r\n?/g, '\n').trimEnd()
+  const parts = normalized.split('\n').map((line) => normalizeTranslatedLine(line))
+  if (parts.length !== count || parts.some((line) => !line)) return null
+  return parts
+}
+
+async function requestGoogleIndividually(
+  texts: string[],
+  config: TranslateConfig,
+  fetcher: Fetcher,
+  cache: Map<string, string>,
+): Promise<string[]> {
+  const results = new Array<string>(texts.length)
+  let cursor = 0
+
+  const worker = async (): Promise<void> => {
+    while (cursor < texts.length) {
+      abortIfNeeded(config.signal)
+      const index = cursor
+      cursor += 1
+      const source = texts[index]
+      const cached = cache.get(source)
+      if (cached !== undefined) {
+        results[index] = cached
+        continue
+      }
+      const translated = normalizeTranslatedLine(
+        await requestGoogleText(source, config, fetcher),
+      )
+      cache.set(source, translated)
+      results[index] = translated
+    }
+  }
+
+  const workers = Math.min(3, texts.length)
+  await Promise.all(Array.from({ length: workers }, () => worker()))
+  return results
+}
+
+async function translateLinesWithGoogle(
+  lines: string[],
+  config: TranslateConfig,
+  indexes: number[],
+  result: string[],
+): Promise<string[]> {
+  const fetcher = resolveFetcher(config)
+  const cache = new Map<string, string>()
+  const batches = createBatches(
+    indexes,
+    lines,
+    Math.min(12, Math.max(1, config.maxLinesPerBatch ?? 12)),
+    Math.min(1600, Math.max(200, config.maxCharsPerBatch ?? 1600)),
+  )
+  let completed = 0
+
+  for (const batch of batches) {
+    abortIfNeeded(config.signal)
+
+    let translated: string[]
+    if (batch.texts.length === 1) {
+      const source = batch.texts[0]
+      const cached = cache.get(source)
+      translated = [
+        cached ??
+          normalizeTranslatedLine(await requestGoogleText(source, config, fetcher)),
+      ]
+      cache.set(source, translated[0])
+    } else {
+      const joined = batch.texts.join('\n')
+      const raw = await requestGoogleText(joined, config, fetcher)
+      const split = splitGoogleLineResults(raw, batch.texts.length)
+      translated = split ?? (await requestGoogleIndividually(batch.texts, config, fetcher, cache))
+    }
+
+    batch.indexes.forEach((index, position) => {
+      result[index] = translated[position] ?? lines[index]
+    })
+
+    completed += batch.indexes.length
+    config.onProgress?.(completed, indexes.length)
+  }
+
+  return result
+}
+
 async function requestBatch(
   texts: string[],
   config: TranslateConfig,
@@ -259,15 +521,7 @@ async function requestBatch(
   const source = languageLabel(config.sourceLang || 'auto')
   const target = languageLabel(config.targetLang)
   const endpoint = chatCompletionsUrl(config.baseUrl)
-  const fetcher =
-    config.fetcher ??
-    (globalThis.fetch as unknown as Fetcher | undefined)
-
-  if (!fetcher) {
-    throw new TranslationConfigError(
-      '当前环境没有 fetch；请为翻译模块注入自定义 Fetcher。',
-    )
-  }
+  const fetcher = resolveFetcher(config)
 
   const body = {
     model: config.model.trim(),
@@ -410,7 +664,10 @@ function createBatches(
 /**
  * 批量翻译歌词，严格保持输入输出行数一一对应。
  *
- * 空行不发送给模型，但会原样保留在返回数组中。
+ * - provider = 'google'：使用 Google 公共免费翻译接口，无需 API Key。
+ * - provider = 'ai'（默认）：使用 OpenAI Chat Completions 兼容协议。
+ *
+ * 空行不发送给模型或公共服务，但会原样保留在返回数组中。
  */
 export async function translateLines(
   lines: string[],
@@ -427,6 +684,10 @@ export async function translateLines(
     .map(({ index }) => index)
 
   if (indexes.length === 0) return result
+
+  if (config.provider === 'google') {
+    return translateLinesWithGoogle(lines, config, indexes, result)
+  }
 
   const maxLines = Math.max(1, config.maxLinesPerBatch ?? 24)
   const maxChars = Math.max(200, config.maxCharsPerBatch ?? 2400)

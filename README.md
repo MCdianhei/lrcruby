@@ -2,9 +2,14 @@
 
 > 让每一行歌词，都有回响。
 
-**注律 LrcRuby** 是一款面向 Windows、Linux 与 Android 的跨平台歌词工作台：本地离线生成粤拼 / 普通话拼音注音，也可通过任意 OpenAI Chat Completions 兼容 API 生成双语 LRC。界面采用清爽的亮 / 暗色自适应设计，桌面端为左右双栏，移动端自动切换为上下布局。
+**注律 LrcRuby** 是一款面向 Windows、Linux 与 Android 的跨平台歌词工作台：本地离线生成粤拼 / 普通话拼音注音，默认接入 Google 免费翻译公共接口，也可切换任意 OpenAI Chat Completions 兼容 API 生成双语 LRC。界面采用清爽的亮 / 暗色自适应设计，桌面端为左右双栏，移动端自动切换为上下布局。
+
+- GitHub：[MCdianhei/lrcruby](https://github.com/MCdianhei/lrcruby)
+- X：[`@MCdianhei`](https://x.com/MCdianhei)
 
 ![普通文本注音工作台](docs/workbench-light.png)
+
+![Google 免费翻译与 LRC 双行预览](docs/workbench-google-translation.png)
 
 ![LRC 双行歌词暗色模式](docs/workbench-lrc-dark.png)
 
@@ -15,11 +20,12 @@
   - 普通话 → 拼音：使用 `pinyin-pro`，支持声调符号（`zhōng wén`）与数字声调（`zhong1 wen2`）。
   - 支持空格分隔 / 无空格连写；标点、英文、数字与换行保持原样。
   - 自定义粤拼覆盖词典，优先于内置词库，保存在本机。
-- **AI 双语翻译**
-  - 兼容 OpenAI Chat Completions 协议，可连接 DeepSeek、OpenAI、Ollama 或自建服务。
+- **免费 / AI 双语翻译**
+  - 默认使用 Google 免费翻译公共接口，无需 API Key，开箱即用。
+  - 可一键切换 AI 模型模式，兼容 OpenAI Chat Completions 协议，可连接 DeepSeek、OpenAI、Ollama 或自建服务。
   - 内置中文 ↔ 英文、中文 → 日文、日文 → 中文、中文 → 韩文、自动检测 → 英文 / 中文等快捷模式。
   - 支持任意源语言 / 目标语言；多行歌词自动分段批量请求，严格保持行数一一对应。
-  - 支持取消请求、错误提示、连通性测试；配置持久化在 `localStorage`。
+  - 支持取消请求、错误提示、连通性测试；AI 配置持久化在 `localStorage`。
 - **LRC 双行生成**
   - 精准识别 `[02:53.038]`、`[02:53.03]` 等时间标签，以及单行多时间标签。
   - 保留 `[ti:]`、`[ar:]`、`[al:]`、`[by:]`、`[offset:]` 等元信息与所有原始行。
@@ -33,7 +39,7 @@
 - **细节体验**
   - 一键复制结果、复制 LRC、导出 `.lrc`，带「已复制」反馈。
   - 亮 / 暗色主题、响应式布局、键盘快捷键 `Ctrl / Cmd + Enter`。
-  - 咖啡杯赞助弹窗，预留微信 / 支付宝收款码位置。
+  - 咖啡杯赞助弹窗，支持微信赞赏，并附 GitHub / X 链接。
 
 ## 技术栈
 
@@ -44,7 +50,7 @@
 | 样式 | Tailwind CSS v4 |
 | 图标 | `lucide-vue-next` |
 | 注音 | `to-jyutping`、`pinyin-pro` |
-| AI | OpenAI Chat Completions 兼容协议 |
+| AI | Google 免费翻译公共接口 / OpenAI Chat Completions 兼容协议 |
 | 测试 | Vitest |
 
 ## 目录结构
@@ -54,7 +60,7 @@ lrcruby/
 ├─ src/
 │  ├─ core/                  # 纯 TS 核心引擎，可复用到微信小程序
 │  │  ├─ phonetic.ts         # 粤拼 / 拼音转换
-│  │  ├─ translator.ts       # 多语言批量翻译
+│  │  ├─ translator.ts       # Google 免费翻译 / AI 批量翻译
 │  │  └─ lrcParser.ts        # LRC 解析与双行生成
 │  ├─ components/            # 工作台组件与弹窗
 │  ├─ composables/           # 主题、词典、API 设置、Toast
@@ -67,8 +73,7 @@ lrcruby/
 │  └─ tauri.conf.json
 ├─ public/
 │  ├─ app-icon.svg
-│  ├─ sponsor-wechat.png     # 待替换
-│  └─ sponsor-alipay.png     # 待替换
+│  └─ sponsor-wechat.jpg     # 微信赞赏码
 └─ docs/                     # README 截图
 ```
 
@@ -118,13 +123,24 @@ npm run build
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
-- `npm test`：覆盖注音、LRC 解析、翻译批量请求、取消与错误路径。
+- `npm test`：覆盖注音、LRC 解析、Google 免费翻译、AI 批量请求、取消与错误路径。
 - `npm run build`：`vue-tsc` 类型检查 + Vite 生产打包。
 - `cargo check`：验证 Rust 端、Tauri v2 插件与 capability 权限配置。
 
-## 翻译 API 配置
+## 翻译引擎与 API 配置
 
-点击右上角齿轮进入「翻译 API 设置」。配置仅写入当前设备的 `localStorage`，不会上传到任何中转服务器。
+工作台参数栏可在 **Google 免费 / AI 模型** 之间切换。
+
+### Google 免费翻译
+
+- 默认引擎，无需 API Key，安装后即可使用。
+- 使用 Google 公开翻译接口，输入文本会发送到 `translate.googleapis.com`。
+- 适合快速翻译；这是公共免费接口，可能限流、变更或停止服务，不提供 SLA。
+- 如遇限流或需要更高翻译质量，可切换到 AI 模型模式。
+
+### AI 模型
+
+点击右上角齿轮进入「翻译 API 设置」。AI 配置仅写入当前设备的 `localStorage`，不会上传到任何中转服务器。
 
 | 服务 | Base URL 示例 | 模型示例 | Key |
 | --- | --- | --- | --- |
@@ -236,19 +252,21 @@ Android 上不支持桌面式文件拖拽，请使用「导入 .lrc」文件选�
 
 ## 赞助收款码替换
 
-点击右上角咖啡杯打开赞助弹窗。当前显示优雅占位卡片，替换方式：
+点击右上角咖啡杯打开赞助弹窗。当前已接入微信赞赏码：
 
-1. 将微信赞赏码保存为 `public/sponsor-wechat.png`。
-2. 将支付宝收款码保存为 `public/sponsor-alipay.png`。
-3. 重新构建应用。
+1. 微信赞赏码位于 `public/sponsor-wechat.jpg`。
+2. 替换该图片后重新运行 `npm run build` 或 `npm run tauri build`。
+3. GitHub 与 X 链接已指向真实地址，可在 `src/components/SponsorModal.vue` 的 `links` 数组中维护。
 
-GitHub、Ko-fi、Buy Me a Coffee 链接为占位地址，可在 `src/components/SponsorModal.vue` 的 `links` 数组中替换。
+- GitHub：[MCdianhei/lrcruby](https://github.com/MCdianhei/lrcruby)
+- X：[`@MCdianhei`](https://x.com/MCdianhei)
 
 ## 隐私说明
 
 - 粤拼、拼音、LRC 解析与双行拼接全部在本机完成。
-- AI 翻译模式会将待翻译文本发送到你自行配置的 API 地址。
-- API Key、模型与自定义词典仅保存在本机 `localStorage`，不经过注律的中转服务器。
+- Google 免费翻译模式会将待翻译文本发送到 `translate.googleapis.com`。
+- AI 模型模式会将待翻译文本发送到你自行配置的 API 地址。
+- API Key、模型、翻译引擎选择与自定义词典仅保存在本机 `localStorage`，不经过注律的中转服务器。
 - 请仅使用你信任的翻译服务。
 
 ## 可复用核心

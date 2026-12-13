@@ -23,6 +23,10 @@ function completion(content: string): FetchResponseLike {
   })
 }
 
+function googleResponse(value: string): FetchResponseLike {
+  return jsonResponse([[[value, 'source', null, null, 10]]])
+}
+
 describe('translateLines', () => {
   it('preserves line counts and empty lines while sending only non-empty lines', async () => {
     const fetcher = vi.fn<Fetcher>(async () =>
@@ -41,7 +45,7 @@ describe('translateLines', () => {
     expect(result).toEqual(['Hello', '', 'World'])
     expect(fetcher).toHaveBeenCalledTimes(1)
 
-    const body = JSON.parse(fetcher.mock.calls[0][1].body) as {
+    const body = JSON.parse(fetcher.mock.calls[0][1].body ?? '{}') as {
       messages: Array<{ content: string }>
     }
     const payload = JSON.parse(body.messages[1].content) as { lines: string[] }
@@ -50,7 +54,7 @@ describe('translateLines', () => {
 
   it('splits long inputs into sequential batches', async () => {
     const fetcher = vi.fn<Fetcher>(async (_url, init) => {
-      const body = JSON.parse(init.body) as {
+      const body = JSON.parse(init.body ?? '{}') as {
         messages: Array<{ content: string }>
       }
       const payload = JSON.parse(body.messages[1].content) as { lines: string[] }
@@ -125,5 +129,96 @@ describe('translateLines', () => {
       fetcher: async () => completion('["Hello\\nWorld"]'),
     })
     expect(result).toEqual(['Hello World'])
+  })
+})
+
+describe('translateLines · Google free provider', () => {
+  it('needs no API key and preserves line counts through newline batching', async () => {
+    const fetcher = vi.fn<Fetcher>(async (url, init) => {
+      expect(init.method).toBe('GET')
+      const parsed = new URL(url)
+      expect(parsed.searchParams.get('sl')).toBe('zh-CN')
+      expect(parsed.searchParams.get('tl')).toBe('en')
+      expect(parsed.searchParams.get('q')).toBe('你好\n世界')
+      return googleResponse('Hello\nWorld')
+    })
+
+    const result = await translateLines(['你好', '', '世界'], {
+      provider: 'google',
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      sourceLang: 'zh',
+      targetLang: 'en',
+      fetcher,
+    })
+
+    expect(result).toEqual(['Hello', '', 'World'])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to individual requests when the provider merges lines', async () => {
+    const fetcher = vi.fn<Fetcher>(async (url) => {
+      const query = new URL(url).searchParams.get('q')
+      if (query === '你好\n世界') return googleResponse('Hello World')
+      if (query === '你好') return googleResponse('Hello')
+      if (query === '世界') return googleResponse('World')
+      throw new Error(`unexpected query: ${query}`)
+    })
+
+    const result = await translateLines(['你好', '世界'], {
+      provider: 'google',
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      sourceLang: 'auto',
+      targetLang: 'en',
+      fetcher,
+    })
+
+    expect(result).toEqual(['Hello', 'World'])
+    expect(fetcher).toHaveBeenCalledTimes(3)
+  })
+
+  it('supports custom language names through the free provider', async () => {
+    const fetcher = vi.fn<Fetcher>(async (url) => {
+      const parsed = new URL(url)
+      expect(parsed.searchParams.get('sl')).toBe('auto')
+      expect(parsed.searchParams.get('tl')).toBe('ja')
+      return googleResponse('こんにちは')
+    })
+
+    const result = await translateLines(['Hello'], {
+      provider: 'google',
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      sourceLang: 'Auto',
+      targetLang: 'Japanese',
+      fetcher,
+    })
+
+    expect(result).toEqual(['こんにちは'])
+  })
+
+  it('reports Google rate-limit errors with a helpful message', async () => {
+    await expect(
+      translateLines(['你好'], {
+        provider: 'google',
+        baseUrl: '',
+        apiKey: '',
+        model: '',
+        sourceLang: 'zh',
+        targetLang: 'en',
+        fetcher: async () => ({
+          ok: false,
+          status: 429,
+          statusText: 'Too Many Requests',
+          async text() {
+            return ''
+          },
+        }),
+      }),
+    ).rejects.toThrow('公共接口可能已限流')
   })
 })

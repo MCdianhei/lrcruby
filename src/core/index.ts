@@ -25,4 +25,5 @@ export {
   type Fetcher,
   type TranslateConfig,
   type TranslationPreset,
+  type TranslationProvider,
 } from './translator'

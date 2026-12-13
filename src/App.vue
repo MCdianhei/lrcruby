@@ -35,6 +35,7 @@ import SettingsModal from '@/components/SettingsModal.vue'
 import SponsorModal from '@/components/SponsorModal.vue'
 import ToastStack from '@/components/ToastStack.vue'
 import { useJyutpingDictionary } from '@/composables/useJyutpingDictionary'
+import { useStoredRef } from '@/composables/useStoredRef'
 import { useTheme } from '@/composables/useTheme'
 import { useToast } from '@/composables/useToast'
 import { useTranslationSettings } from '@/composables/useTranslationSettings'
@@ -45,6 +46,7 @@ import {
   TranslationCancelledError,
   type LrcTransform,
   type PhoneticOptions,
+  type TranslationProvider,
 } from '@/core'
 import { copyText } from '@/services/clipboard'
 import {
@@ -77,6 +79,10 @@ const toneStyle = ref<ToneStyle>('mark')
 const autoTranslate = ref(true)
 const sourceLang = ref('auto')
 const targetLang = ref('en')
+const translationProvider = useStoredRef<TranslationProvider>(
+  'lrcruby:translation-provider',
+  'google',
+)
 
 const textInput = ref('')
 const translatedText = ref('')
@@ -104,6 +110,13 @@ const { isDark, toggleTheme } = useTheme()
 const { settings, isReady, saveSettings } = useTranslationSettings()
 const { dictionary, saveDictionary } = useJyutpingDictionary()
 const toast = useToast()
+
+const isFreeTranslation = computed(
+  () => translationProvider.value === 'google',
+)
+const translationReady = computed(
+  () => isFreeTranslation.value || isReady.value,
+)
 
 let textDebounce: number | undefined
 let textController: AbortController | null = null
@@ -198,12 +211,12 @@ const outputPlaceholder = computed(() => {
       ? '输入中文后，词组级粤拼结果会实时出现在这里。'
       : '输入中文后，普通话拼音结果会实时出现在这里。'
   }
-  if (!isReady.value) return '配置翻译 API 后，即可生成译文。'
+  if (!translationReady.value) return '配置翻译 API 后，即可生成译文。'
   return '点击「立即翻译」，或开启自动翻译后稍候片刻。'
 })
 
 const lrcPlaceholderText = computed(() =>
-  isTranslateMode.value && !isReady.value
+  isTranslateMode.value && !translationReady.value
     ? '先在右上角配置翻译 API，或切换到粤拼 / 拼音模式。'
     : '生成后的双行 LRC 会在这里实时显示。',
 )
@@ -216,7 +229,8 @@ const lrcActionLabel = computed(() => {
 
 const lrcPreviewLabel = computed(() => {
   if (isPhoneticMode.value) return '本地实时注音'
-  if (!isReady.value) return '等待配置 API'
+  if (!translationReady.value) return '等待配置 API'
+  if (isFreeTranslation.value) return 'Google 免费翻译'
   return autoTranslate.value ? 'AI 自动翻译' : '手动翻译'
 })
 
@@ -249,6 +263,7 @@ function createLineTransformer(
   const snapshot = { ...settings.value }
   const source = translationSource.value
   const target = translationTarget.value
+  const provider = translationProvider.value
 
   return async (lines: string[]) => {
     if (kind === 'phonetic') {
@@ -256,6 +271,7 @@ function createLineTransformer(
     }
 
     const result = await translateLines(lines, {
+      provider,
       baseUrl: snapshot.baseUrl,
       apiKey: snapshot.apiKey,
       model: snapshot.model,
@@ -291,7 +307,7 @@ function cancelTextTranslation(notify = false): void {
 async function runTextTranslation(fromAuto = false): Promise<void> {
   if (!isTranslateMode.value) return
 
-  if (!isReady.value) {
+  if (!translationReady.value) {
     if (!fromAuto) {
       settingsModalOpen.value = true
       toast.push('请先填写翻译 API 配置。', 'info')
@@ -316,6 +332,7 @@ async function runTextTranslation(fromAuto = false): Promise<void> {
 
   try {
     const result = await translateLines(source.split(/\r?\n/), {
+      provider: translationProvider.value,
       baseUrl: settings.value.baseUrl,
       apiKey: settings.value.apiKey,
       model: settings.value.model,
@@ -342,7 +359,7 @@ function scheduleTextTranslation(): void {
   if (
     !isTranslateMode.value ||
     !autoTranslate.value ||
-    !isReady.value ||
+    !translationReady.value ||
     !textInput.value.trim()
   ) {
     return
@@ -353,7 +370,15 @@ function scheduleTextTranslation(): void {
 }
 
 watch(
-  [textInput, workMode, sourceLang, targetLang, autoTranslate, isReady],
+  [
+    textInput,
+    workMode,
+    sourceLang,
+    targetLang,
+    autoTranslate,
+    translationProvider,
+    translationReady,
+  ],
   () => {
     cancelTextTranslation()
     textError.value = ''
@@ -410,7 +435,7 @@ async function generateLrc(manual = false): Promise<void> {
     return
   }
 
-  if (isTranslateMode.value && !isReady.value) {
+  if (isTranslateMode.value && !translationReady.value) {
     lrcOutput.value = ''
     lrcError.value = ''
     if (manual) {
@@ -462,7 +487,7 @@ function scheduleLrcGeneration(): void {
     return
   }
 
-  if (isTranslateMode.value && (!autoTranslate.value || !isReady.value)) {
+  if (isTranslateMode.value && (!autoTranslate.value || !translationReady.value)) {
     if (!autoTranslate.value) lrcOutput.value = ''
     return
   }
@@ -493,7 +518,8 @@ watch(
     targetLang,
     dictionary,
     autoTranslate,
-    isReady,
+    translationProvider,
+    translationReady,
   ],
   () => {
     abortLrc()
@@ -662,7 +688,7 @@ function cancelBatchExport(): void {
 async function exportBatch(): Promise<void> {
   if (batchBusy.value || batchItems.value.length === 0) return
 
-  if (isTranslateMode.value && !isReady.value) {
+  if (isTranslateMode.value && !translationReady.value) {
     settingsModalOpen.value = true
     toast.push('批量翻译需要先配置 API。', 'info')
     return
@@ -1011,8 +1037,39 @@ onBeforeUnmount(() => {
               {{ selectedTranslationLabel }}
             </span>
 
+            <div class="flex items-center gap-1.5">
+              <span class="whitespace-nowrap text-[10px]" style="color: var(--text-muted)">
+                引擎
+              </span>
+              <div class="segmented" title="Google 免费翻译开箱即用；AI 模型质量更高但需要自行配置 API">
+                <button
+                  type="button"
+                  :class="{ 'is-active': isFreeTranslation }"
+                  @click="translationProvider = 'google'"
+                >
+                  Google 免费
+                </button>
+                <button
+                  type="button"
+                  :class="{ 'is-active': !isFreeTranslation }"
+                  @click="translationProvider = 'ai'"
+                >
+                  AI 模型
+                </button>
+              </div>
+            </div>
+
+            <span
+              v-if="isFreeTranslation"
+              class="inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-[10px]"
+              style="color: var(--accent); background: var(--accent-soft)"
+              title="使用 Google 公开免费接口，无需 API Key；公共接口可能限流"
+            >
+              <Sparkles :size="11" />
+              Google · 无需配置
+            </span>
             <button
-              v-if="!isReady"
+              v-else-if="!isReady"
               type="button"
               class="btn btn-soft !min-h-8 !py-1 text-[11px]"
               @click="settingsModalOpen = true"
@@ -1062,7 +1119,7 @@ onBeforeUnmount(() => {
             style="color: var(--text-muted)"
           >
             <span class="status-dot" :style="{ color: 'var(--accent)' }" />
-            {{ isPhoneticMode ? '所有注音均在本机完成' : '译文只发送到你配置的 API' }}
+            {{ isPhoneticMode ? '所有注音均在本机完成' : isFreeTranslation ? '文本会发送至 Google 免费翻译接口' : '译文只发送到你配置的 API' }}
           </span>
         </div>
       </div>
@@ -1085,7 +1142,7 @@ onBeforeUnmount(() => {
                 background: isPhoneticMode ? 'var(--accent-soft)' : 'var(--warning-soft)',
               }"
             >
-              {{ isPhoneticMode ? '离线注音' : 'AI 翻译' }}
+              {{ isPhoneticMode ? '离线注音' : '翻译模式' }}
             </span>
           </div>
           <h1 class="text-[21px] font-semibold tracking-tight sm:text-[24px]">
@@ -1102,7 +1159,9 @@ onBeforeUnmount(() => {
               appTab === 'text'
                 ? isPhoneticMode
                   ? '粤拼使用词组级上下文消歧；标点、英文和数字保持原样。'
-                  : '基于 OpenAI Chat Completions 兼容协议，直连你自己的模型服务。'
+                  : isFreeTranslation
+                    ? '默认使用 Google 免费公共接口，无需 API Key；也可切换到自定义 AI 模型。'
+                    : '基于 OpenAI Chat Completions 兼容协议，直连你自己的模型服务。'
                 : '支持时间标签、多时间标签、元信息与制作人员行识别，原文与注音 / 译文严格成对。'
             }}
           </p>
@@ -1121,7 +1180,7 @@ onBeforeUnmount(() => {
 
       <Transition name="fade">
         <div
-          v-if="isTranslateMode && !isReady"
+          v-if="isTranslateMode && !isFreeTranslation && !isReady"
           class="mb-4 flex flex-wrap items-center gap-3 rounded-xl border px-3.5 py-2.5"
           style="border-color: var(--border); background: var(--warning-soft)"
         >
@@ -1165,7 +1224,7 @@ onBeforeUnmount(() => {
                 class="ml-auto rounded-full px-2 py-0.5 text-[9px]"
                 style="background: var(--surface-muted); color: var(--text-muted)"
               >
-                {{ isPhoneticMode ? '实时 · 本地' : 'AI · 防抖' }}
+                {{ isPhoneticMode ? '实时 · 本地' : isFreeTranslation ? '免费 · 防抖' : 'AI · 防抖' }}
               </span>
             </header>
 
@@ -1281,7 +1340,9 @@ onBeforeUnmount(() => {
                   <p class="text-xs font-medium" style="color: var(--text-secondary)">
                     正在翻译…
                   </p>
-                  <p class="mt-1 text-[10px]">译文只发送给你配置的 API 服务</p>
+                  <p class="mt-1 text-[10px]">
+                    {{ isFreeTranslation ? '文本会发送到 Google 免费翻译接口' : '译文只发送给你配置的 API 服务' }}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -1333,7 +1394,7 @@ onBeforeUnmount(() => {
                 </div>
                 <p class="max-w-xs text-xs leading-relaxed">{{ outputPlaceholder }}</p>
                 <button
-                  v-if="isTranslateMode && !isReady"
+                  v-if="isTranslateMode && !isFreeTranslation && !isReady"
                   type="button"
                   class="btn btn-soft !min-h-8 !py-1 text-[11px]"
                   @click="settingsModalOpen = true"
@@ -1359,9 +1420,9 @@ onBeforeUnmount(() => {
               style="border-color: var(--border); background: var(--bg-elevated); color: var(--text-muted)"
             >
               <span>
-                {{ isPhoneticMode ? 'to-jyutping · pinyin-pro' : `${settings.model || '未选择模型'} · ${translationRoute}` }}
+                {{ isPhoneticMode ? 'to-jyutping · pinyin-pro' : `${isFreeTranslation ? 'Google 免费翻译' : settings.model || 'AI 模型'} · ${translationRoute}` }}
               </span>
-              <span>{{ isPhoneticMode ? '零网络请求' : '密钥仅存储在本机' }}</span>
+              <span>{{ isPhoneticMode ? '零网络请求' : isFreeTranslation ? 'Google 公共接口 · 可能限流' : '密钥仅存储在本机' }}</span>
             </footer>
           </section>
         </div>

@@ -146,7 +146,7 @@ onBeforeUnmount(() => testController?.abort())
   <ModalShell
     :open="open"
     title="翻译 API 设置"
-    subtitle="兼容 OpenAI Chat Completions 协议，可连接 DeepSeek、OpenAI、Ollama 或自建服务。"
+    subtitle="仅 AI 模型模式需要填写。兼容 OpenAI Chat Completions 协议，可连接 DeepSeek、OpenAI、Ollama 或自建服务；Google 免费模式无需配置。"
     @close="emit('close')"
   >
     <div class="space-y-4">

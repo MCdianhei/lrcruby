@@ -50,7 +50,7 @@ export default defineConfig(({ mode }) => {
             'vendor-vue': ['vue'],
             'phonetic-pinyin': ['pinyin-pro'],
             'phonetic-jyutping': ['to-jyutping'],
-            'icon-set': ['lucide-vue-next'],
+            'icon-set': ['@lucide/vue'],
           },
         },
       },

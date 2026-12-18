@@ -17,6 +17,8 @@ export interface TranslationSettings {
   microsoftEndpoint: string
 }
 
+export type SettingsSection = 'ai' | 'microsoft'
+
 export interface BatchFileItem {
   id: string
   name: string

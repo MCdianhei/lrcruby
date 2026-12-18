@@ -8,7 +8,7 @@ import {
   Save,
   Trash2,
   Upload,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import ModalShell from './ModalShell.vue'
 import { pickJsonFile } from '@/services/files'
 

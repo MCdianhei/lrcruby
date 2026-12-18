@@ -9,7 +9,7 @@ import {
   Loader2,
   Trash2,
   X,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import type { BatchFileItem } from '@/types'
 
 const props = defineProps<{

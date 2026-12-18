@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AudioLines } from 'lucide-vue-next'
+import { AudioLines } from '@lucide/vue'
 
 defineProps<{
   compact?: boolean

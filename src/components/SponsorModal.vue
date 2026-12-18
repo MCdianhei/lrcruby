@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import {
+  AtSign,
+  CodeXml,
   ExternalLink,
-  Github,
   Heart,
   ImageOff,
   QrCode,
-  Twitter,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import ModalShell from './ModalShell.vue'
 import { openExternal } from '@/services/files'
 
@@ -32,13 +32,13 @@ const links = [
   {
     label: 'GitHub 仓库',
     description: 'MCdianhei/lrcruby',
-    icon: Github,
+    icon: CodeXml,
     url: 'https://github.com/MCdianhei/lrcruby',
   },
   {
     label: 'X 主页',
     description: '@MCdianhei',
-    icon: Twitter,
+    icon: AtSign,
     url: 'https://x.com/MCdianhei',
   },
 ]

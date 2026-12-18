@@ -25,7 +25,7 @@ import {
   WandSparkles,
   WifiOff,
   X,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import AppLogo from '@/components/AppLogo.vue'
 import DictionaryModal from '@/components/DictionaryModal.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -69,6 +69,7 @@ import {
   type AppTab,
   type BatchFileItem,
   type SeparatorMode,
+  type SettingsSection,
   type ToneStyle,
   type TranslationSettings,
   type WorkMode,
@@ -109,6 +110,7 @@ const batchBusy = ref(false)
 
 const dictionaryModalOpen = ref(false)
 const settingsModalOpen = ref(false)
+const settingsSection = ref<SettingsSection>('ai')
 const sponsorModalOpen = ref(false)
 const dragActive = ref(false)
 
@@ -268,6 +270,12 @@ function formatError(error: unknown): string {
   return String(error)
 }
 
+function openSettings(section?: SettingsSection): void {
+  settingsSection.value =
+    section ?? (isMicrosoftTranslation.value ? 'microsoft' : 'ai')
+  settingsModalOpen.value = true
+}
+
 function createLineTransformer(
   mode: WorkMode,
   signal?: AbortSignal,
@@ -327,8 +335,13 @@ async function runTextTranslation(fromAuto = false): Promise<void> {
 
   if (!translationReady.value) {
     if (!fromAuto) {
-      settingsModalOpen.value = true
-      toast.push('请先填写翻译 API 配置。', 'info')
+      openSettings()
+      toast.push(
+        isMicrosoftTranslation.value
+          ? '请先填写微软 Azure Translator Key。'
+          : '请先填写翻译 API 配置。',
+        'info',
+      )
     }
     return
   }
@@ -460,8 +473,13 @@ async function generateLrc(manual = false): Promise<void> {
     lrcOutput.value = ''
     lrcError.value = ''
     if (manual) {
-      settingsModalOpen.value = true
-      toast.push('翻译模式需要先配置 API。', 'info')
+      openSettings()
+      toast.push(
+        isMicrosoftTranslation.value
+          ? '微软翻译需要先配置 Azure Translator Key。'
+          : '翻译模式需要先配置 API。',
+        'info',
+      )
     }
     return
   }
@@ -556,6 +574,14 @@ function setLrcSource(name: string, content: string, keepOutput = false): void {
   preserveLrcOutputOnce = keepOutput && changed
   lrcInput.value = content
   if (!keepOutput) lrcOutput.value = ''
+  lrcError.value = ''
+}
+
+function clearLrcWorkspace(): void {
+  abortLrc()
+  lrcCopied.value = false
+  setLrcSource('歌词.lrc', '')
+  lrcOutput.value = ''
   lrcError.value = ''
 }
 
@@ -710,8 +736,13 @@ async function exportBatch(): Promise<void> {
   if (batchBusy.value || batchItems.value.length === 0) return
 
   if (isTranslateMode.value && !translationReady.value) {
-    settingsModalOpen.value = true
-    toast.push('批量翻译需要先配置 API。', 'info')
+    openSettings()
+    toast.push(
+      isMicrosoftTranslation.value
+        ? '批量翻译需要先配置微软翻译 Key。'
+        : '批量翻译需要先配置 API。',
+      'info',
+    )
     return
   }
 
@@ -948,9 +979,9 @@ onBeforeUnmount(() => {
             </div>
 
             <IconButton
-              label="翻译 API 设置"
+              label="翻译引擎设置"
               :active="isReady || microsoftReady"
-              @click="settingsModalOpen = true"
+              @click="openSettings()"
             >
               <Settings2 :size="17" />
             </IconButton>
@@ -1130,7 +1161,7 @@ onBeforeUnmount(() => {
               v-else-if="isMicrosoftTranslation"
               type="button"
               class="btn btn-soft !min-h-8 !py-1 text-[11px]"
-              @click="settingsModalOpen = true"
+              @click="openSettings('microsoft')"
             >
               <KeyRound :size="13" />
               配置微软 Key
@@ -1139,7 +1170,7 @@ onBeforeUnmount(() => {
               v-else-if="!isReady"
               type="button"
               class="btn btn-soft !min-h-8 !py-1 text-[11px]"
-              @click="settingsModalOpen = true"
+              @click="openSettings('ai')"
             >
               <KeyRound :size="13" />
               配置 AI API
@@ -1260,9 +1291,17 @@ onBeforeUnmount(() => {
               : '已选择 AI 模型模式。填写 Base URL、API Key 与模型后即可使用；本地 Ollama 可以留空 Key。' }}
           </div>
           <button
+            v-if="isMicrosoftTranslation"
+            type="button"
+            class="btn btn-ghost !min-h-8 !py-1 text-xs"
+            @click="translationProvider = 'google'"
+          >
+            先用 Google 免费
+          </button>
+          <button
             type="button"
             class="btn btn-secondary !min-h-8 !py-1 text-xs"
-            @click="settingsModalOpen = true"
+            @click="openSettings()"
           >
             <KeyRound :size="13" />
             打开设置
@@ -1468,7 +1507,7 @@ onBeforeUnmount(() => {
                   v-if="isTranslateMode && !translationReady"
                   type="button"
                   class="btn btn-soft !min-h-8 !py-1 text-[11px]"
-                  @click="settingsModalOpen = true"
+                  @click="openSettings()"
                 >
                   <KeyRound :size="13" />
                   {{ isMicrosoftTranslation ? '配置微软 Key' : '配置 AI API' }}
@@ -1560,6 +1599,15 @@ onBeforeUnmount(() => {
                 <span>{{ isPhoneticMode ? '注音模式' : selectedTranslationLabel }}</span>
               </div>
               <div class="flex items-center gap-1.5">
+                <button
+                  v-if="lrcInput || lrcOutput"
+                  type="button"
+                  class="btn btn-ghost !min-h-8 !py-1 text-[11px]"
+                  @click="clearLrcWorkspace"
+                >
+                  <Trash2 :size="12" />
+                  清空
+                </button>
                 <button
                   v-if="lrcBusy"
                   type="button"
@@ -1727,6 +1775,7 @@ onBeforeUnmount(() => {
     <SettingsModal
       :open="settingsModalOpen"
       :settings="settings"
+      :section="settingsSection"
       @close="settingsModalOpen = false"
       @save="handleSaveTranslationSettings"
     />

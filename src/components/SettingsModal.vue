@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import {
   AlertCircle,
   CheckCircle2,
@@ -12,14 +12,15 @@ import {
   Loader2,
   PlugZap,
   ShieldCheck,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 import ModalShell from './ModalShell.vue'
 import { translateLines } from '@/core'
-import type { TranslationSettings } from '@/types'
+import type { SettingsSection, TranslationSettings } from '@/types'
 
 const props = defineProps<{
   open: boolean
   settings: TranslationSettings
+  section?: SettingsSection
 }>()
 
 const emit = defineEmits<{
@@ -39,17 +40,28 @@ const microsoftTestResult = ref<{
 } | null>(null)
 let testController: AbortController | null = null
 let microsoftTestController: AbortController | null = null
+let focusTimer: number | undefined
 
 watch(
   () => props.open,
-  (open) => {
+  async (open) => {
     if (open) {
       Object.assign(form, props.settings)
       testResult.value = null
       microsoftTestResult.value = null
       showKey.value = false
       showMicrosoftKey.value = false
+      await nextTick()
+      if (focusTimer !== undefined) window.clearTimeout(focusTimer)
+      focusTimer = window.setTimeout(() => {
+        const targetId =
+          props.section === 'microsoft' ? 'ms-api-key' : 'api-base-url'
+        const target = document.getElementById(targetId)
+        target?.scrollIntoView({ block: 'center' })
+        ;(target as HTMLInputElement | null)?.focus({ preventScroll: true })
+      }, 80)
     } else {
+      if (focusTimer !== undefined) window.clearTimeout(focusTimer)
       testController?.abort()
       microsoftTestController?.abort()
       testing.value = false
@@ -216,6 +228,7 @@ async function testMicrosoftConnection(): Promise<void> {
 }
 
 onBeforeUnmount(() => {
+  if (focusTimer !== undefined) window.clearTimeout(focusTimer)
   testController?.abort()
   microsoftTestController?.abort()
 })

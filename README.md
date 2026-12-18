@@ -56,7 +56,7 @@
 | 网页版 | Vite 静态构建 + GitHub Pages |
 | 前端 | Vue 3 Composition API + TypeScript + Vite |
 | 样式 | Tailwind CSS v4 |
-| 图标 | `lucide-vue-next` |
+| 图标 | `@lucide/vue` |
 | 注音 | `to-jyutping`、`pinyin-pro` |
 | AI | Google 免费翻译 / Microsoft Azure Translator / OpenAI 兼容协议 |
 | 测试 | Vitest |
@@ -80,6 +80,7 @@ lrcruby/
 │  ├─ src/lib.rs             # 插件注册与拖入文件授权
 │  └─ tauri.conf.json
 ├─ .github/workflows/
+│  ├─ ci.yml                 # 单元测试、Web 构建与 Cargo check
 │  ├─ pages.yml              # GitHub Pages 自动部署
 │  └─ release.yml            # 桌面 / Android 构建与 Release
 ├─ scripts/
@@ -141,6 +142,7 @@ cargo check --manifest-path src-tauri/Cargo.toml
 - `npm run build`：桌面 / Android 使用的 `vue-tsc` 类型检查 + Vite 生产打包。
 - `npm run build:web`：GitHub Pages 子路径版本。
 - `cargo check`：验证 Rust 端、Tauri v2 插件与 capability 权限配置。
+- `.github/workflows/ci.yml`：每次推送 `main` 或 PR 自动运行以上检查。
 
 ## 翻译引擎与 API 配置
 

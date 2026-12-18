@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { FileText } from 'lucide-vue-next'
+import { FileText } from '@lucide/vue'
 import { isCreditText, type LrcRowKind } from '@/core'
 
 const props = defineProps<{
